@@ -285,18 +285,20 @@ public class ItineraryGenerator {
                 } catch(RecommendationException error) {
                     // 더 넣어 보던 예비 관광지가 멀면 그곳만 빼고 다른 예비 관광지를 본다.
                     if(spare && UNREACHABLE_CODES.contains(error.getCode())) { builder.reset(mark); reserve.remove(next); continue; }
-                    // 이 관광지를 넣으려다 한 구간이 이동 상한(자동차 2시간·대중교통 1시간 30분)을 넘거나 경로가 없으면 이 곳만 빼고 다음 후보를 본다.
+                    // 이 관광지를 넣으려다 한 구간이 이동 상한(자동차 2시간·대중교통 1시간 30분)을 넘거나 경로가 없는 경우다.
                     if(UNREACHABLE_CODES.contains(error.getCode())) {
+                        // '지금 있는 곳'에서만 먼 것일 수 있다(2026-11-30). 그래서 다른 날이 남았으면 필수든 아니든 오늘만 넘기고 그날 다시 넣어 본다.
+                        // 예전에는 필수 장소면 일정 전체를 실패시켰고(부산 1일차 감지해변 → 광안리해변테마거리, 대중교통 1시간 30분 초과),
+                        // 필수가 아니면 그대로 일정에서 빼서 2일차에는 갈 수 있는 곳도 '넣지 않은 곳'이 됐다(부산 해동용궁사).
+                        // 일정을 그대로 두는 수정안의 날은 다른 날로 옮기지 않으므로 예전과 같다.
+                        if(!keepsDay && day<dayCount) { builder.reset(mark); skipToday.add(next.placeId()); routeError=error; continue; }
                         if(mustVisit.contains(next.placeId())) {
-                            // 필수 장소가 '지금 있는 곳'에서만 먼 것일 수 있다(2026-11-30). 부산 대중교통 일정에서 1일차 중심 장소 감지해변 다음에
-                            // 필수 장소 광안리해변테마거리를 넣으려다 1시간 30분을 넘어, 다른 날에 넣어 보지도 않고 일정 전체가 실패했다.
-                            // ① 다른 날이 남았으면 오늘은 넘기고 그날 다시 넣어 본다.
-                            // ② 마지막 날이면 이 필수 장소를 그날 맨 처음에 두고 그날을 다시 짠다(필수 장소가 중심 장소보다 먼저다).
-                            // 맨 처음에 둬도 갈 수 없거나, 일정을 그대로 두는 수정안의 날이면 예전처럼 이름과 함께 알린다.
-                            if(!keepsDay && day<dayCount) { builder.reset(mark); skipToday.add(next.placeId()); routeError=error; continue; }
+                            // 마지막 날이면 이 필수 장소를 그날 맨 처음에 두고 그날을 다시 짠다(필수 장소가 중심 장소보다 먼저다).
+                            // 맨 처음에 둬도 갈 수 없으면 예전처럼 이름과 함께 알린다.
                             if(!keepsDay && visits>0 && !startWith.containsKey(day)) { retryFirst=next; break; }
                             throw failure(error.getCode(),"'"+next.name()+"'까지 가는 길이 "+legLimitText(input.transport())+"을 넘거나 경로를 찾지 못했어요. 필수 방문 장소에서 빼거나 이동수단을 바꿔 주세요.");
                         }
+                        // 마지막 날에도 갈 수 없는 곳(섬 등)은 이 곳만 빼고 다음 후보를 본다.
                         builder.reset(mark); remaining.remove(next); unreachable.add(next); routeError=error;
                         // 빠진 자리는 예비 관광지로 채운다. 이미 일정에 있는 종류와 다른 곳을 먼저 쓴다.
                         var replacement=takeReserve(reserve,remaining,days,builder,locations,addresses,deadline,lastDraft);
