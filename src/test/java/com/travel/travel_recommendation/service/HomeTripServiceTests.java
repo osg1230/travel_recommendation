@@ -120,9 +120,9 @@ class HomeTripServiceTests {
         when(maps.travelTime(any(), any(), eq(KakaoMapClient.Transport.PUBLIC_TRANSIT)))
             .thenThrow(new RecommendationException("MAP_NO_ROUTE", "경로 없음"));
         when(buses.fastestMinutes("서울", "강릉")).thenReturn(OptionalInt.of(165));
-        when(trains.fastest(eq(songpa.location()), any(), eq(trip)))
+        when(trains.fastest(eq(songpa.location()), any(), eq(trip), eq(false)))
             .thenReturn(Optional.of(new TrainGuideService.Leg(150, "기차 · 서울역 → 강릉역 약 114분(여행 날짜 운행 기준)", Instant.now())));
-        when(trains.fastest(any(), eq(songpa.location()), isNull()))
+        when(trains.fastest(any(), eq(songpa.location()), isNull(), eq(true)))
             .thenReturn(Optional.of(new TrainGuideService.Leg(170, "기차 · 강릉역 → 서울역 약 118분(오늘 운행 기준)", Instant.now())));
         var home = service.resolve(request("잠실", null), places(), KakaoMapClient.Transport.PUBLIC_TRANSIT, trip);
         assertThat(home.minutes()).isEqualTo(150);

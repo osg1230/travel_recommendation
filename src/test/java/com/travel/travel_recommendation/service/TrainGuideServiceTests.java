@@ -42,7 +42,7 @@ class TrainGuideServiceTests {
         when(trains.trains("NAT010000", "NAT601936", trip)).thenReturn(List.of(train(trip, "KTX-이음", 5, 6, 117, 27600), train(trip, "KTX-이음", 8, 0, 114, 27600)));
         when(maps.travelTime(eq(jung), any(), eq(Transport.PUBLIC_TRANSIT))).thenReturn(minutes(12));
         when(maps.travelTime(any(), eq(gyeongpo), eq(Transport.PUBLIC_TRANSIT))).thenReturn(minutes(25));
-        var leg = service.fastest(jung, gyeongpo, trip).orElseThrow();
+        var leg = service.fastest(jung, gyeongpo, trip, false).orElseThrow();
         assertThat(leg.minutes()).isEqualTo(12 + 15 + 114 + 25);
         assertThat(leg.basis()).contains("서울역 → 강릉역").contains("1시간 54분").contains("여행 날짜 운행 기준");
         verify(trains, never()).trains(anyString(), anyString(), eq(today));
@@ -55,20 +55,20 @@ class TrainGuideServiceTests {
         when(trains.trains(anyString(), anyString(), any())).thenReturn(List.of());
         when(trains.trains("NAT010000", "NAT601936", today)).thenReturn(List.of(train(today, "KTX-이음", 6, 0, 120, null)));
         when(maps.travelTime(any(), any(), eq(Transport.PUBLIC_TRANSIT))).thenReturn(minutes(10));
-        var leg = service.fastest(jung, gyeongpo, trip).orElseThrow();
+        var leg = service.fastest(jung, gyeongpo, trip, false).orElseThrow();
         assertThat(leg.minutes()).isEqualTo(10 + 15 + 120 + 10);
         assertThat(leg.basis()).contains("오늘 운행 기준");
 
         when(trains.trains(anyString(), anyString(), any())).thenReturn(List.of());
-        assertThat(service.fastest(jung, gyeongpo, null)).isEmpty();
+        assertThat(service.fastest(jung, gyeongpo, null, false)).isEmpty();
         // 활용신청이 안 된 키면 다른 역 조합을 더 묻지 않는다.
         clearInvocations(trains);
         when(trains.trains(anyString(), anyString(), any())).thenThrow(new RecommendationException("TRAIN_AUTH", "인증"));
-        assertThat(service.fastest(jung, gyeongpo, null)).isEmpty();
+        assertThat(service.fastest(jung, gyeongpo, null, false)).isEmpty();
         verify(trains, times(1)).trains(anyString(), anyString(), any());
         // 키가 없으면 묻지 않는다.
         when(trains.configured()).thenReturn(false);
-        assertThat(service.fastest(jung, gyeongpo, null)).isEmpty();
+        assertThat(service.fastest(jung, gyeongpo, null, false)).isEmpty();
     }
 
     // 안내는 열차 종류별로 묶어 횟수·첫차·막차·가장 짧은 소요·최저 어른 요금을 내고, 빠른 종류부터 보여 준다.
@@ -122,6 +122,30 @@ class TrainGuideServiceTests {
         // 센텀역까지 가는 열차가 더 빠르면 여행지에서 가까운 센텀역으로 안내한다.
         when(trains.trains("NAT013271", "NAT750161", trip)).thenReturn(List.of(train(trip, "KTX-이음", 9, 0, 55, 15400)));
         assertThat(service.guide(job, "user", null, "부산", "동대구역", null, null).toStation()).isEqualTo("센텀역");
+    }
+
+    // 일정의 집 출발·귀가 시간도 안내와 같은 역을 쓴다. 광안리 여행은 가까운 센텀역 무궁화호가 아니라 부산역 KTX로 계산한다.
+    // 돌아오는 길(returning)은 여행지 쪽이 출발역이므로 부산역 → 동대구역으로 찾는다.
+    @Test void fastestUsesTheSameStationPairAsTheGuide() {
+        LocalDate trip = today.plusDays(3);
+        var gwangalli = new KakaoMapClient.Location("광안리", 129.1186, 35.1532, Instant.now());
+        var dongdaegu = new KakaoMapClient.Location("대구광역시 동구", 128.6284, 35.8793, Instant.now());
+        when(trains.configured()).thenReturn(true);
+        when(trains.trains(anyString(), anyString(), any())).thenReturn(List.of());
+        when(trains.trains("NAT013271", "NAT750161", trip)).thenReturn(List.of(train(trip, "무궁화호", 9, 0, 139, 15400)));
+        when(trains.trains("NAT013271", "NAT014445", trip)).thenReturn(List.of(train(trip, "KTX", 8, 0, 50, 17100)));
+        when(trains.trains("NAT014445", "NAT013271", today)).thenReturn(List.of(train(today, "KTX", 18, 0, 52, 17100)));
+        when(maps.travelTime(any(), any(), eq(Transport.PUBLIC_TRANSIT))).thenReturn(minutes(20));
+
+        var out = service.fastest(dongdaegu, gwangalli, trip, false).orElseThrow();
+        assertThat(out.basis()).contains("동대구역 → 부산역").contains("여행 날짜 운행 기준");
+        assertThat(out.minutes()).isEqualTo(20 + 15 + 50 + 20);
+        // 여행 날짜에 열차를 찾았으면 오늘 시간표는 묻지 않는다.
+        verify(trains, never()).trains(anyString(), anyString(), eq(today));
+
+        var back = service.fastest(gwangalli, dongdaegu, null, true).orElseThrow();
+        assertThat(back.basis()).contains("부산역 → 동대구역").contains("오늘 운행 기준");
+        assertThat(back.minutes()).isEqualTo(20 + 15 + 52 + 20);
     }
 
     // 적은 출발지에서 가까운 역과 주변 지역(울산) 터미널에서 가까운 역 사이 열차를 요약한다. 목록에 없는 도착지는 받지 않는다.
