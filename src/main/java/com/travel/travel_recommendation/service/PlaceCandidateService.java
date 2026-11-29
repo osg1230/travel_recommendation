@@ -147,11 +147,22 @@ public class PlaceCandidateService {
                 .thenComparingInt((Place p)->ranks.get(p.getId()))
                 .thenComparing(Place::getName).thenComparing(Place::getId)).toList();
         var distinct=new ArrayList<Place>(); Set<String> seen=new HashSet<>();
+        // 앞에서 남긴 관광지의 비교용 이름(공백·기호를 뺀 이름). 이름으로 같은 곳을 찾을 때 쓴다.
+        var keptNames=new LinkedHashMap<Place,String>();
         for(var place:candidates) {
             // 같은 유형·건물 주소의 후보는 하나만 표시해 동일 장소의 다른 명칭을 중복 방문하지 않는다.
             String address=KakaoMapClient.normalize(place.getAddress()).replaceFirst("^(.+?(?:로|길)\\s+\\d+(?:-\\d+)?)(?:\\s+.*)?$","$1");
             String key=place.getPlaceType()+":"+address;
-            if(seen.add(key)) distinct.add(place);
+            // 주소가 다르게 등록됐어도 이름이 같고 가까운 관광지는 같은 곳이라 앞의 하나만 남긴다(2026-11-29).
+            // 예) '경주 황리단길'(포석로)·'황리단길'(태종로), 기본 등록 '해운대해수욕장'·카카오 '해운대해수욕장'.
+            boolean attraction="ATTRACTION".equals(place.getPlaceType());
+            String name=attraction?TripConstraints.compactName(place.getName()):"";
+            boolean sameName=attraction && keptNames.entrySet().stream().anyMatch(kept->TripConstraints.sameNamedSpot(
+                kept.getValue(),number(kept.getKey().getLongitude()),number(kept.getKey().getLatitude()),
+                name,number(place.getLongitude()),number(place.getLatitude())));
+            if(sameName || !seen.add(key)) continue;
+            distinct.add(place);
+            if(attraction) keptNames.put(place,name);
         }
         Set<Long> keep=new HashSet<>(purposeIds); keep.addAll(festivalIds); keep.addAll(moodIds);
         var spread=spreadKinds(distinct,keep,themes);
@@ -261,6 +272,11 @@ public class PlaceCandidateService {
         } catch (RuntimeException error) {
             return false;
         }
+    }
+
+    /** DB의 좌표 값(없으면 null)을 거리 계산에 쓰는 숫자로 바꾼다. */
+    private static Double number(java.math.BigDecimal value) {
+        return value == null ? null : value.doubleValue();
     }
 
     private List<PlaceCandidate> ofType(List<Place> candidates, String type, int limit) {

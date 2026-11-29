@@ -462,6 +462,21 @@ class ItineraryGeneratorTests {
         assertThat(day1.get(1).note()).doesNotContain("일정의 중심");
         generator.validate(input,result);
     }
+    // 중심 장소가 하나뿐이고 필수 방문 장소가 멀리 있으면, 필수 장소와 그 주변 관광지를 다른 날로 함께 묶는다(2026-11-29).
+    // 예전에는 필수 장소를 1일차에 먼저 넣어 가까운 곳끼리(30·29) 다른 날로 나뉘었다.
+    @Test void farRequiredPlaceSharesADayWithItsNeighbours() {
+        var conditions=new ConfirmedTravelConditions("KEYWORD","","강릉",LocalDate.of(2026,10,1),LocalDate.of(2026,10,2),2,null,2,true,false,List.of(),"");
+        // 1·2는 서로 가깝고, 29·30은 그쪽과 약 2.5km 떨어진 무리다. 중심 장소는 1, 필수 장소는 30이다.
+        var pool=new PlaceCandidateView(UUID.randomUUID(),new DestinationCandidate(99L,"강릉","강원","소개","https://www.gn.go.kr/",LocalDateTime.of(2026,9,1,0,0)),2,true,
+            List.of(place(1),place(30),place(2),place(29)),List.of(place(16)),List.of(place(4),place(28)));
+        var input=new Input(pool.jobId(),pool,conditions,LocalTime.of(9,0),LocalTime.of(18,0),KakaoMapClient.Transport.CAR,60,
+            null,new Constraints(List.of(30L),null,false,null,List.of(),null,List.of(1L)),List.of());
+        var result=generator.generate(input);
+        var days=visitsByDay(result);
+        assertThat(days.get(0)).containsExactlyInAnyOrder(1L,2L);
+        assertThat(days.get(1)).containsExactlyInAnyOrder(30L,29L);
+        generator.validate(input,result);
+    }
     // 중심 장소 둘이 서로 가까우면(1·2는 약 90m) 날을 나누지 않고 1일차에 함께 넣는다. 다음 날 같은 곳으로 되돌아가지 않게 하기 위해서다.
     @Test void nearbyCenterPlacesShareTheFirstDay() {
         var conditions=new ConfirmedTravelConditions("KEYWORD","","강릉",LocalDate.of(2026,10,1),LocalDate.of(2026,10,2),2,null,2,true,false,List.of(),"");
@@ -1013,6 +1028,11 @@ class ItineraryGeneratorTests {
         var visits=generator.generate(input).days().getFirst().items().stream().filter(i->i.type().equals("VISIT")).toList();
         assertThat(visits).filteredOn(i->i.placeId()==2L).singleElement().satisfies(i->assertThat(i.note()).contains("고른 이유: 여행 목적(케이블카 타기) 관련"));
         assertThat(visits).filteredOn(i->i.placeId()==1L).singleElement().satisfies(i->assertThat(i.note()).contains("고른 이유: 필수 방문"));
+        // 목적 시설은 서비스가 필수 장소로 미리 골라 둔 곳일 수 있어, 필수 장소여도 '필수 방문' 대신 목적 꼬리표만 단다(2026-11-29).
+        var preselected=new Input(base.recommendationId(),base.places(),conditions,base.start(),base.end(),base.transport(),90,null,
+            new Constraints(List.of(2L),null,false,null,List.of()),List.of());
+        assertThat(generator.generate(preselected).days().getFirst().items()).filteredOn(i->i.type().equals("VISIT") && i.placeId()==2L).singleElement()
+            .satisfies(i->assertThat(i.note()).contains("고른 이유: 여행 목적(케이블카 타기) 관련").doesNotContain("필수 방문"));
     }
     // 체류시간은 기본 체류시간(90분)을 장소 종류에 맞춰 바꾼다: 전망대 40분, 아쿠아리움 150분, 분류가 넓은 곳은 90분 그대로.
     @Test void visitMinutesFollowPlaceKind() {
@@ -1169,5 +1189,41 @@ class ItineraryGeneratorTests {
         when(maps.travelTime(any(),any(),any())).thenThrow(new RecommendationException("MAP_NOT_CONFIGURED","지도 API 연결 설정이 필요해요."));
         assertThatThrownBy(()->generator.generate(input(1,LocalTime.of(18,0))))
             .isInstanceOfSatisfying(RecommendationException.class,e->assertThat(e.getCode()).isEqualTo("MAP_NOT_CONFIGURED"));
+    }
+
+    /** 날짜별 낮 관광지를 순서대로 모은다. */
+    private static List<List<Long>> visitsByDay(Result result) {
+        return result.days().stream().map(d->d.items().stream().filter(i->i.type().equals("VISIT")).map(Item::placeId).toList()).toList();
+    }
+    /**
+     * 관광지 1·2(1일차), 30·31(2일차)인 1박 2일 일정에 32를 더한 수정안. 1·2와 30·31·32는 약 2.5km 떨어진 두 무리이고,
+     * 중심 장소는 1(1일차)·30(2일차)이다. keptDays는 32를 끼워 넣은 날짜별 순서다.
+     */
+    private Input addRevision(LocalTime end,List<KeptDay> keptDays) {
+        var conditions=new ConfirmedTravelConditions("KEYWORD","","강릉",LocalDate.of(2026,10,1),LocalDate.of(2026,10,2),2,null,2,true,false,List.of(),"");
+        var pool=new PlaceCandidateView(UUID.randomUUID(),new DestinationCandidate(99L,"강릉","강원","소개","https://www.gn.go.kr/",LocalDateTime.of(2026,9,1,0,0)),2,true,
+            List.of(place(1),place(2),place(30),place(31),place(32)),List.of(place(4)),List.of(place(3)));
+        var kept=List.of(new PlaceRef(1L,"장소1"),new PlaceRef(2L,"장소2"),new PlaceRef(30L,"장소30"),new PlaceRef(31L,"장소31"));
+        var revision=new Revision(UUID.randomUUID(),kept,List.of(),List.of(new PlaceRef(32L,"장소32")),"AI_REQUEST",Instant.now(),
+            "장소32도 넣어 줘","장소32를 더했어요.",List.of(),List.of(),keptDays);
+        return new Input(pool.jobId(),pool,conditions,LocalTime.of(9,0),end,KakaoMapClient.Transport.CAR,90,revision,
+            new Constraints(List.of(),null,false,null,List.of(),null,List.of(1L,30L)));
+    }
+    // 관광지를 더한 수정안은 말한 날의 정한 자리에 넣고, 다른 관광지의 날짜·순서는 그대로 둔다(2026-11-29).
+    @Test void addedPlaceGoesToItsDayAndOtherVisitsStay() {
+        var result=generator.generate(addRevision(LocalTime.of(18,0),
+            List.of(new KeptDay(List.of(1L,2L),List.of(),null),new KeptDay(List.of(30L,32L,31L),List.of(),null))));
+        assertThat(visitsByDay(result)).containsExactly(List.of(1L,2L),List.of(30L,32L,31L));
+        assertThat(result.skipped()).isEmpty();
+    }
+    // 더한 날에 시간이 모자라면 그날 가기로 한 곳들만 다시 고른다. 더한 곳이 다른 날 쪽에 더 가까워도(32는 2일차 무리 옆)
+    // 말한 날(1일차)에 먼저 넣고, 그날의 기존 관광지 한 곳을 뺀다. 다른 날의 관광지는 당겨 오지 않는다.
+    @Test void fullDayDropsOnlyItsOwnPlaceWhenAPlaceIsAdded() {
+        var result=generator.generate(addRevision(LocalTime.of(15,0),
+            List.of(new KeptDay(List.of(1L,2L,32L),List.of(),null),new KeptDay(List.of(30L,31L),List.of(),null))));
+        var days=visitsByDay(result);
+        assertThat(days.get(0)).containsExactlyInAnyOrder(1L,32L);
+        assertThat(days.get(1)).containsExactly(30L,31L);
+        assertThat(result.skipped()).extracting(PlaceRef::placeId).containsExactly(2L);
     }
 }

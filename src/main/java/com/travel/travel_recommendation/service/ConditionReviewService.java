@@ -23,7 +23,7 @@ public class ConditionReviewService {
     private final TravelConditionValidator validator;
     private static final Set<String> RESPONSE_FIELDS = Set.of("isTravel", "region", "startDate", "endDate",
             "durationDays", "season", "companion", "themes", "budget", "transportation", "partySize",
-            "accommodationNeeded", "includeNearby", "summary", "travelPurpose", "suggestedConcept", "excludedRegions", "moods", "pace", "followUpQuestions");
+            "accommodationNeeded", "includeNearby", "summary", "travelPurpose", "suggestedConcept", "excludedRegions", "overseasPlaces", "moods", "pace", "followUpQuestions");
 
     /** notices는 해석하지 못해 비운 칸의 안내다(예: "여행 목적은 해석하지 못해 비워 두었어요."). 없으면 비어 있다. */
     public record Analysis(ConditionReviewForm form, String summary, List<String> notices, List<FollowUp> followUps) {
@@ -76,6 +76,7 @@ public class ConditionReviewService {
         form.setIncludeNearby(bool(result, "includeNearby"));
         // 응답 형식(자료형·항목)이 틀리면 전체를 반영하지 않지만, 값만 맞지 않는 칸은 그 칸만 비우고 안내한 뒤 진행한다.
         List<String> notices = new ArrayList<>();
+        overseasNotice(result.get("overseasPlaces"), draft.getOriginalText(), notices);
         String purpose = purposeText(result, "travelPurpose");
         String concept = purposeText(result, "suggestedConcept");
         boolean purposeSaid = !purpose.isEmpty();
@@ -207,6 +208,24 @@ public class ConditionReviewService {
                 clear(form, field);
             }
         }
+    }
+
+    /**
+     * "제주 갔다가 후쿠오카도"처럼 국내 지역과 함께 해외 지명을 말했으면 그곳은 넣지 않았다고 알린다(2026-11-29).
+     * 예전에는 접어 둔 해석 요약에만 적혀 있어, 해외 부분이 왜 빠졌는지 화면에서 바로 알 수 없었다.
+     * AI가 적은 이름을 그대로 믿지 않고, 원문에 실제로 있는 한글·영문 이름만 쓴다. 맞지 않는 이름은 알리지 않고 버린다.
+     */
+    private void overseasNotice(JsonNode places, String originalText, List<String> notices) {
+        if (places == null || !places.isArray()) throw invalid();
+        List<String> names = new ArrayList<>();
+        for (JsonNode place : places) {
+            if (!place.isTextual()) throw invalid();
+            String name = place.asText().strip();
+            if (names.size() < 3 && name.matches("[가-힣A-Za-z ]{2,20}") && originalText.contains(name) && !names.contains(name)) names.add(name);
+        }
+        if (names.isEmpty()) return;
+        notices.add("'" + String.join("', '", names) + "'" + ReadableText.particle(names.getLast(), "은")
+            + " 해외라 넣지 않았어요. 국내 여행만 추천해요.");
     }
 
     /** 문장에서 읽은 전체 인원이 이 수 이상이면 한 일행의 여행으로 보기 어려워 맞는지 확인을 권한다. */

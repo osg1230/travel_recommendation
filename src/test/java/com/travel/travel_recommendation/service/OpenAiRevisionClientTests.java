@@ -61,6 +61,9 @@ class OpenAiRevisionClientTests {
             json=json.substring(0,json.length()-1)+",\"transport\":null,\"avoidRestaurants\":[],\"preferRestaurants\":[],\"stayPlaceId\":null}";
         if(json.startsWith("{\"action\"") && !json.contains("homeMinutes"))
             json=json.substring(0,json.length()-1)+",\"homeMinutes\":null,\"returnMinutes\":null}";
+        // 더할 날 칸이 생기기 전의 응답 예시도 "말하지 않음"으로 채운다.
+        if(json.startsWith("{\"action\"") && !json.contains("addDay"))
+            json=json.substring(0,json.length()-1)+",\"addDay\":null}";
         response.set(mapper.writeValueAsString(Map.of("status","completed","output",List.of(Map.of("type","message","content",
             List.of(Map.of("type","output_text","text",json)))))));
     }
@@ -160,6 +163,19 @@ class OpenAiRevisionClientTests {
         assertThat(proposal.add()).containsExactly(3L);
         assertThat(proposal.transport()).isEqualTo(KakaoMapClient.Transport.PUBLIC_TRANSIT);
         assertThat(request.get()).contains("restaurants").contains("accommodations").contains("avoidRestaurants");
+    }
+
+    // "1일차에 ○○ 추가"처럼 날을 말하면 그 날 번호를 받는다. 여행 기간 밖의 날은 형식 오류로 다시 묻는다(이 예시는 당일 여행).
+    @Test void acceptsTheDayToAddOnlyWithinTheTrip() {
+        String head="{\"action\":\"REVISE\",\"question\":\"\",\"replace\":[],\"add\":[3],\"start\":null,\"end\":null,\"visitMinutes\":null,\"explanation\":\"안목해변을 더했어요.\",\"addDay\":";
+        output(head+"1}");
+        assertThat(call(Set.of()).addDay()).isEqualTo(1);
+        output(head+"null}");
+        assertThat(call(Set.of()).addDay()).isNull();
+        output(head+"2}");
+        assertThatThrownBy(()->call(Set.of())).isInstanceOfSatisfying(RecommendationException.class,
+            e->assertThat(e.getMessage()).contains("addDay"));
+        assertThat(request.get()).contains("addDay");
     }
 
     // GPT가 "후보에 없다"고 한 장소는 요청 문장에 있고 후보 이름과 겹치지 않는 것만 남긴다. 콕 집었는지도 함께 받는다.

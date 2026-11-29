@@ -227,6 +227,23 @@ class ConditionReviewTests {
         when(client.analyze(anyString(), anyMap())).thenReturn(result.deepCopy().put("partySize", 4).put("budget", 500000));
         assertThat(service.analyze(source, options.getChoices()).notices()).isEmpty();
     }
+    /** 국내 지역과 함께 말한 해외 지명은 넣지 않았다고 안내한다. 원문에 없는 이름이나 기호가 섞인 이름은 안내에 쓰지 않는다. */
+    @Test void overseasPlaceInADomesticRequestIsExplainedInANotice() {
+        TravelConditionForm source = new TravelConditionForm();
+        source.setOriginalText("제주 갔다가 후쿠오카도 가고 싶어");
+        var mixed = result.deepCopy().put("region", "제주");
+        mixed.putArray("overseasPlaces").add("후쿠오카").add("오사카").add("<b>후쿠오카</b>");
+        when(client.analyze(anyString(), anyMap())).thenReturn(mixed);
+        var analysis = service.analyze(source, options.getChoices());
+        assertThat(analysis.form().getRegion()).isEqualTo("제주");
+        assertThat(analysis.notices()).containsExactly("'후쿠오카'는 해외라 넣지 않았어요. 국내 여행만 추천해요.");
+
+        // 배열이 아니거나 글자가 아닌 값이 오면 응답 형식 오류로 본다.
+        var wrongType = result.deepCopy();
+        wrongType.putArray("overseasPlaces").add(3);
+        when(client.analyze(anyString(), anyMap())).thenReturn(wrongType);
+        assertThatThrownBy(() -> service.analyze(source, options.getChoices())).isInstanceOf(ConditionAnalysisException.class);
+    }
     /** 형식은 맞지만 값이 맞지 않는 칸은 그 칸만 비우고 안내한 뒤 나머지 조건으로 진행한다. */
     @Test void invalidAiValuesClearOnlyThatFieldWithNotice() {
         TravelConditionForm source = new TravelConditionForm();

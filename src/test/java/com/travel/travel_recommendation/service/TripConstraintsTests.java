@@ -166,6 +166,20 @@ class TripConstraintsTests {
         assertThat(TripConstraints.withoutSameSpot(ordered, List.of(2L)))
             .containsExactly(tombsDistrict, daereungwon, cheomseongdae, fortressDistrict);
     }
+    // 같은 곳이 이름만 조금 달리 두 번 등록된 경우(경주 실제 좌표, 카카오 2026-11-29). 이름이 같아도 멀리 있으면 다른 곳이다.
+    @Test void samePlaceRegisteredUnderSlightlyDifferentNamesIsRecognised() {
+        java.util.function.Function<String, String> n = TripConstraints::compactName;
+        assertThat(TripConstraints.compactName("동궁과 월지")).isEqualTo("동궁과월지");
+        // '경주 황리단길'(포석로)과 '황리단길'(태종로)은 약 220m 떨어져 등록돼 있다.
+        assertThat(TripConstraints.sameNamedSpot(n.apply("경주 황리단길"), 129.20995, 35.83741, n.apply("황리단길"), 129.20965, 35.83934)).isTrue();
+        // 좌표가 없는 기본 등록 장소는 이름이 완전히 같을 때만 같은 곳으로 본다.
+        assertThat(TripConstraints.sameNamedSpot(n.apply("동궁과 월지"), null, null, n.apply("동궁과월지"), 129.22698, 35.83478)).isTrue();
+        assertThat(TripConstraints.sameNamedSpot(n.apply("황리단길"), null, null, n.apply("경주 황리단길"), 129.20995, 35.83741)).isFalse();
+        // 이름이 같거나 비슷해도 멀리 떨어진 곳(약 4km)과 이름이 다른 곳은 묶지 않는다.
+        assertThat(TripConstraints.sameNamedSpot(n.apply("어린이공원"), 129.20995, 35.83741, n.apply("어린이공원"), 129.25, 35.85)).isFalse();
+        assertThat(TripConstraints.sameNamedSpot(n.apply("석굴암"), 129.3493, 35.7949, n.apply("제2석굴암"), 129.25, 35.85)).isFalse();
+        assertThat(TripConstraints.sameNamedSpot(n.apply("대릉원"), 129.21333, 35.83819, n.apply("천마총"), 129.21056, 35.83846)).isFalse();
+    }
     private static PlaceCandidate located(long id, String name, String subtype, double lat, double lon) {
         return new PlaceCandidate(id, name, "경북 경주시 " + id, subtype, "", "https://place.map.kakao.com/" + id, "",
             LocalDateTime.of(2026, 10, 5, 0, 0), lon, lat, "KAKAO", null);

@@ -30,14 +30,23 @@ public class OpenAiRevisionClient {
      * departAt·arriveBy는 첫날 집 출발·마지막 날 귀가 시각을 바꿀 때만 쓴다(집 출발·귀가를 정한 일정만, 아니면 null).
      * firstArrival은 사용자가 "첫날 몇 시에 도착하고 싶다"고 말한 여행지 도착 시각이다. 집 출발 시각 계산은 GPT가 아니라 서버가 한다.
      */
+    /** addDay는 사용자가 더할 관광지를 넣어 달라고 말한 날(1일차=1)이다. 날을 말하지 않았으면 null이고, 그때는 서버가 가까운 날에 넣는다. */
     public record Proposal(boolean clarify, String question, List<Long> replace, List<Long> add,
                            LocalTime start, LocalTime end, Integer visitMinutes, String explanation, boolean unsupported,
                            List<String> unavailable, boolean exactPlace, LocalTime departAt, LocalTime arriveBy, LocalTime firstArrival,
                            KakaoMapClient.Transport transport, List<Long> avoidRestaurants, List<Long> preferRestaurants, Long stayPlaceId,
-                           Integer homeMinutes, Integer returnMinutes) {
+                           Integer homeMinutes, Integer returnMinutes, Integer addDay) {
         public Proposal {
             avoidRestaurants = avoidRestaurants == null ? List.of() : List.copyOf(avoidRestaurants);
             preferRestaurants = preferRestaurants == null ? List.of() : List.copyOf(preferRestaurants);
+        }
+        public Proposal(boolean clarify, String question, List<Long> replace, List<Long> add,
+                        LocalTime start, LocalTime end, Integer visitMinutes, String explanation, boolean unsupported,
+                        List<String> unavailable, boolean exactPlace, LocalTime departAt, LocalTime arriveBy, LocalTime firstArrival,
+                        KakaoMapClient.Transport transport, List<Long> avoidRestaurants, List<Long> preferRestaurants, Long stayPlaceId,
+                        Integer homeMinutes, Integer returnMinutes) {
+            this(clarify, question, replace, add, start, end, visitMinutes, explanation, unsupported, unavailable, exactPlace,
+                departAt, arriveBy, firstArrival, transport, avoidRestaurants, preferRestaurants, stayPlaceId, homeMinutes, returnMinutes, null);
         }
         public Proposal(boolean clarify, String question, List<Long> replace, List<Long> add,
                         LocalTime start, LocalTime end, Integer visitMinutes, String explanation, boolean unsupported,
@@ -148,6 +157,8 @@ public class OpenAiRevisionClient {
                 replace에는 currentAttractions의 placeId만, add에는 spareCandidates의 placeId만 쓴다.
                 '○○ 대신 △△'처럼 바꾸기면 replace와 add를 같은 개수로, '△△도 넣어 줘'처럼 더하기면 replace는 비우고 add만 쓴다.
                 add가 replace보다 적으면 안 된다.
+                더할 관광지를 넣을 날을 사용자가 말했으면('2일차에', '둘째 날에', '마지막 날에') 그 날 번호(1일차는 1)를 addDay에 쓴다.
+                날을 말하지 않았거나 더하는 관광지가 없으면 addDay는 null이다. 넣을 날은 서버가 그대로 지키고, 말하지 않으면 가까운 날에 넣는다.
                 fixedPlaceIds에 있는 관광지는 replace에 넣지 않는다. 모든 관광지를 바꾸지 않는다.
                 요청하지 않은 내용은 바꾸지 않는다. 바꾸지 않을 시간 값은 null로 둔다.
                 무엇을 어떻게 바꿀지 요청에서 알 수 없으면 임의로 고르지 말고 action을 CLARIFY로 한다.
@@ -203,7 +214,7 @@ public class OpenAiRevisionClient {
 
     /** 응답을 서버 규칙으로 다시 검사한다. 형식 문제는 AI_INVALID_RESPONSE로 알려 호출한 쪽이 재요청할 수 있게 한다. */
     Proposal validate(JsonNode root,Input input,List<Candidate> current,List<Candidate> spare,Set<Long> fixed,String request) {
-        if(!root.isObject() || root.size()!=19) throw invalid("응답 형식이 달라요.");
+        if(!root.isObject() || root.size()!=20) throw invalid("응답 형식이 달라요.");
         if(!root.path("exactPlace").isBoolean()) throw invalid("exactPlace는 true 또는 false여야 해요.");
         String action=root.path("action").asText("");
         if(!Set.of("REVISE","CLARIFY","UNSUPPORTED").contains(action)) throw invalid("action은 REVISE·CLARIFY·UNSUPPORTED 중 하나여야 해요.");
@@ -253,8 +264,16 @@ public class OpenAiRevisionClient {
         var missing=unavailable(root.path("unavailablePlaces"),request,current,spare);
         // 후보에 없는 장소를 이름으로 말했으면 그곳 자체를 원한 요청으로 본다. "○○처럼", "○○ 같은 곳"은 비슷한 곳을 원한 요청이다.
         boolean exact=!missing.isEmpty() && missing.stream().noneMatch(n->asksSimilar(request,n));
+        // 더할 관광지를 넣을 날. 여행 기간 안의 날만 받고, 더하는 곳이 없으면 쓰지 않는다.
+        Integer addDay=null;
+        if(!root.path("addDay").isNull()) {
+            int days=input.conditions().durationDays();
+            if(!root.path("addDay").isIntegralNumber() || root.path("addDay").intValue()<1 || root.path("addDay").intValue()>days)
+                throw invalid("addDay는 1~"+days+" 사이 정수 또는 null이어야 해요.");
+            if(add.size()>replace.size()) addDay=root.path("addDay").intValue();
+        }
         return new Proposal(false,null,replace,add,start,end,visit,shown(text(root.path("explanation")),known),false,missing,exact,departAt,arriveBy,firstArrival,transport,avoid,prefer,stay,
-            homeMinutes(root.path("homeMinutes")),homeMinutes(root.path("returnMinutes")));
+            homeMinutes(root.path("homeMinutes")),homeMinutes(root.path("returnMinutes")),addDay);
     }
 
     /** 요청에서 장소 이름 바로 뒤(8글자 안)에 "처럼·같은·같이·비슷·느낌·분위기"가 오면 비슷한 곳을 원한 것으로 본다. */
@@ -338,7 +357,7 @@ public class OpenAiRevisionClient {
         var nullableString=Map.of("type",List.of("string","null"));
         return Map.of("type","object","additionalProperties",false,
             "required",List.of("action","question","replace","add","start","end","visitMinutes","explanation","unavailablePlaces","exactPlace","departAt","arriveBy","firstArrival",
-                "transport","avoidRestaurants","preferRestaurants","stayPlaceId","homeMinutes","returnMinutes"),
+                "transport","avoidRestaurants","preferRestaurants","stayPlaceId","homeMinutes","returnMinutes","addDay"),
             "properties",Map.ofEntries(Map.entry("action",Map.of("type","string","enum",List.of("REVISE","CLARIFY","UNSUPPORTED"))),
                 Map.entry("question",Map.of("type","string","maxLength",400)),
                 Map.entry("replace",Map.of("type","array","maxItems",8,"items",idSchema(current))),
@@ -353,7 +372,8 @@ public class OpenAiRevisionClient {
                 Map.entry("avoidRestaurants",Map.of("type","array","maxItems",8,"items",idSchema(restaurants))),
                 Map.entry("preferRestaurants",Map.of("type","array","maxItems",4,"items",idSchema(restaurants))),
                 Map.entry("stayPlaceId",nullableId(stays)),
-                Map.entry("homeMinutes",Map.of("type",List.of("integer","null"))),Map.entry("returnMinutes",Map.of("type",List.of("integer","null")))));
+                Map.entry("homeMinutes",Map.of("type",List.of("integer","null"))),Map.entry("returnMinutes",Map.of("type",List.of("integer","null"))),
+                Map.entry("addDay",Map.of("type",List.of("integer","null")))));
     }
     private Map<String,Object> nullableId(List<Candidate> list) {
         if(list.isEmpty()) return Map.of("type",List.of("integer","null"));
