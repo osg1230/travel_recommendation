@@ -557,7 +557,8 @@ public class SavedItineraryService {
         return item.travelSeconds()==null?null:(item.travelSeconds()+59)/60;
     }
     private String defaultTitle(String destination, int days) {
-        String title=destination+" "+days+"일 일정";
+        // 기본 이름도 다른 화면처럼 "경주 1박 2일 일정", "경주 당일 일정"으로 짓는다.
+        String title=destination+" "+ReadableText.nights(days)+" 일정";
         return title.length()>150?title.substring(0,150):title;
     }
     // DB의 이동수단 코드는 CAR·TRANSIT을 사용한다. 일정 초안은 두 가지만 만든다.

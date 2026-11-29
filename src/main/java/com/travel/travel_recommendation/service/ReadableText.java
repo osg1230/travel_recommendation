@@ -42,6 +42,11 @@ public final class ReadableText {
         return minutes / 60 + "시간" + (minutes % 60 == 0 ? "" : " " + minutes % 60 + "분");
     }
 
+    /** 여행 일수를 "당일", "1박 2일"처럼 바꾼다. 화면(TimeText)과 추천 이력·저장 일정 이름이 같은 표기를 쓰게 한 곳에 둔다. */
+    public static String nights(int days) {
+        return days == 1 ? "당일" : (days - 1) + "박 " + days + "일";
+    }
+
     /** 낱말의 받침에 맞는 조사를 고른다(예: "산책로" + "은" → "는"). 화면 템플릿에서도 쓴다. */
     public static String particle(String word, String particle) {
         if (particle == null) return "";

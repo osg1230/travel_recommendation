@@ -35,7 +35,8 @@
                 <p class="help" th:unless="${form.summary.count > 0}">아직 이 장소의 평가가 없어요.</p>
                 <p class="place-links">
                     <a th:href="${form.place.mapUrl}" target="_blank" rel="noopener noreferrer">위치 보기<span class="visually-hidden"> (새 창)</span></a>
-                    <a th:if="${!#strings.isEmpty(form.place.sourceUrl)}" th:href="${form.place.sourceUrl}" target="_blank" rel="noopener noreferrer">출처<span class="visually-hidden"> 확인 (새 창)</span></a>
+                    <!--/* 카카오에서 찾은 장소는 출처 주소가 지도 주소와 같아서, 같은 링크를 두 번 보여 주지 않는다. */-->
+                    <a th:if="${!#strings.isEmpty(form.place.sourceUrl) and form.place.sourceUrl != form.place.mapUrl}" th:href="${form.place.sourceUrl}" target="_blank" rel="noopener noreferrer">출처<span class="visually-hidden"> 확인 (새 창)</span></a>
                 </p>
             </div>
         </div>

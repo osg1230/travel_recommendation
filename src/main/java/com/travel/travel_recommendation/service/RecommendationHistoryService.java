@@ -119,8 +119,10 @@ public class RecommendationHistoryService {
     }
     private static String text(JsonNode node) { return node.isTextual() && !node.asText().isBlank()?node.asText():"상관없음"; }
     private static String period(RecommendationRequest r) {
-        if(r.getStartDate()!=null) return r.getStartDate()+" ~ "+r.getEndDate()+" ("+r.getDurationDays()+"일)";
-        return r.getDurationDays()==null?"기간 미정":r.getDurationDays()+"일 (날짜 미정)";
+        // 다른 화면과 같이 "1박 2일"로 적는다. 날짜만 있고 일수가 없는 예전 기록은 날짜만 보여 준다.
+        String nights=r.getDurationDays()==null?null:ReadableText.nights(r.getDurationDays());
+        if(r.getStartDate()!=null) return r.getStartDate()+" ~ "+r.getEndDate()+(nights==null?"":" ("+nights+")");
+        return nights==null?"기간 미정":nights+" (날짜 미정)";
     }
     private RecommendationRequest owned(Long id, Long userId) {
         return requests.findByIdAndUserId(id,userId)

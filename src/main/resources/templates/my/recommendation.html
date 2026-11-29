@@ -30,7 +30,7 @@
         <p role="status" th:if="${history.destinations.isEmpty() and history.summary.status != 'PENDING'}">저장된 추천 결과가 없어요. 추천이 실패했거나 결과를 받기 전에 만료됐어요.</p>
         <article class="place-row" th:each="d : ${history.destinations}">
             <h3 th:text="${d.rank + '위 · ' + d.name}"></h3>
-            <p class="help" th:text="${d.region}"></p>
+            <p class="help" th:text="${T(com.travel.travel_recommendation.service.Provinces).displayRegion(d.region)}"></p>
             <p th:text="${d.reason}"></p>
             <div class="place-links"><a th:href="${d.sourceUrl}" target="_blank" rel="noopener noreferrer">지역 출처 확인 (새 창)</a></div>
         </article>
