@@ -221,10 +221,10 @@ public class ConditionReviewService {
     private static void unlikelyValueNotices(ConditionReviewForm form, List<String> notices) {
         if (!form.getPartySize().isEmpty() && Integer.parseInt(form.getPartySize()) >= LARGE_PARTY)
             notices.add("전체 인원을 " + String.format("%,d", Integer.parseInt(form.getPartySize()))
-                + "명으로 읽었어요. 숙소·식당과 예상 경비는 이렇게 많은 인원에 맞는지 확인하지 않아요. 다르면 조건 수정하기에서 고쳐 주세요.");
+                + "명으로 읽었어요. 숙소·식당과 예상 경비는 이렇게 많은 인원에 맞는지 확인하지 않아요.");
         if (!form.getBudget().isEmpty() && new java.math.BigDecimal(form.getBudget()).compareTo(java.math.BigDecimal.valueOf(SMALL_BUDGET)) < 0)
             notices.add("총예산을 " + String.format("%,d", new java.math.BigDecimal(form.getBudget()).longValue())
-                + "원으로 읽었어요. 금액이 맞는지 확인하고, 다르면 조건 수정하기에서 고쳐 주세요.");
+                + "원으로 읽었어요. 금액이 맞는지 확인해 주세요.");
     }
 
     private static String notice(String field, String code) {

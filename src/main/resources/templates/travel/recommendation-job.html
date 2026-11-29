@@ -10,10 +10,10 @@
     <p class="intro" role="status" th:text="${job.message}" data-job-message></p>
     <div class="waiting-bar" th:if="${job.pending}" aria-hidden="true"></div>
     <p class="notice" role="status" th:if="${jobNotice != null}" th:text="${jobNotice}"></p>
-    <!--/* 문장 분석에서 해석하지 못해 비운 칸. 비운 채로 추천했으니 필요하면 조건 수정하기에서 채운다. */-->
+    <!--/* 문장 분석 안내: 해석하지 못해 비운 칸, 다시 계산한 값, 맞는지 확인이 필요한 값(1,000명·100원 등). 이 상태로 추천했으니 다르면 조건 수정하기에서 고친다. */-->
     <div class="notice" role="status" th:if="${analysisNotices != null and !analysisNotices.isEmpty()}">
         <ul><li th:each="notice : ${analysisNotices}" th:text="${notice}"></li></ul>
-        <p>비운 조건은 빼고 추천했어요. 필요하면 아래 '조건 수정하기'에서 채워 주세요.</p>
+        <p>이 내용으로 추천했어요. 다르면 아래 '조건 수정하기'에서 고쳐 주세요.</p>
     </div>
     <section class="condition-section" th:if="${conditions != null}">
         <h2>이런 여행을 찾고 있어요</h2>
