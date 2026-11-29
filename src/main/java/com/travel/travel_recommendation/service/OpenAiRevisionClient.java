@@ -172,6 +172,8 @@ public class OpenAiRevisionClient {
                 요청에 장소 이름이 없으면 unavailablePlaces는 빈 배열, exactPlace는 false다.
                 spareCandidates 중 요청에 맞는 후보가 전혀 없으면 CLARIFY로 그 사실을 알린다.
                 explanation에는 무엇을 왜 바꿨는지 1~2문장으로 쓴다. 영업시간·가격·혼잡도를 확인했다고 단정하지 않는다.
+                관광지를 더하는 요청의 explanation에는 더한 곳만 쓰고, 기존 관광지를 그대로 뒀다거나 모두 유지했다고 쓰지 않는다
+                (하루 시간이 모자라면 서버가 그날의 기존 관광지 일부를 뺄 수 있다).
                 question·explanation은 사용자에게 그대로 보인다. placeId 숫자나 currentAttractions 같은 입력 필드 이름을 쓰지 말고
                 장소 이름과 '현재 일정', '교체 후보'처럼 풀어 쓴 말만 쓴다. UNSUPPORTED·CLARIFY가 아니면 question은 빈 문자열이다.
                 start·end는 HH:MM 형식이며 08:00~21:00 사이로 쓴다. visitMinutes는 30~180 사이다.

@@ -654,8 +654,7 @@ public class ItineraryJobService {
         // 새로 넣지 않고 남은 후보는 이 수정안의 예비 관광지로 둔다.
         var spareLeft=new ArrayList<>(extras);
         // 관광지를 뺀 수정안은 빈 시간을 다른 예비 관광지로 다시 채우지 않는다(뺀 자리는 자유 시간으로 남는다).
-        if(changes.remove().isEmpty())
-            spare.subList(added.size(),spare.size()).stream().limit(MAX_RESERVE).forEach(spareLeft::add);
+        if(changes.remove().isEmpty()) spareLeft.addAll(spareAfter(spare,added.size(),keptDays));
         // 저녁 관광 후보와 집 출발·귀가 설정은 원본 초안에서 이어받는다. 이번에 관광지로 넣은 곳은 저녁 관광 후보에서 뺀다.
         // 저녁 관광 후보도 지금 확인된 정보로 바꾸고, 다시 확인하지 못한 곳은 뺀다(식당·숙소와 같은 이유).
         Set<Long> used=new HashSet<>();
@@ -1132,6 +1131,17 @@ public class ItineraryJobService {
             source.revision().added().forEach(p->ids.add(p.placeId()));
         }
         return ids;
+    }
+
+    /**
+     * 새 관광지로 쓰고(앞의 used곳) 남은 후보 중 이 수정안의 예비 관광지로 둘 곳(앞에서부터 MAX_RESERVE곳).
+     * 일정을 그대로 두는 수정안(keptDays)에서 그날의 저녁 관광으로 남길 곳은 예비 관광지로 돌리지 않는다(2026-11-30).
+     * 예비 관광지가 되면 저녁 관광 후보에서 빠져, 2일차에 관광지를 더했을 뿐인데 1일차 저녁 관광이 사라졌다.
+     */
+    static List<PlaceCandidate> spareAfter(List<PlaceCandidate> spare,int used,List<KeptDay> keptDays) {
+        Set<Long> keptEvenings=new HashSet<>();
+        if(keptDays!=null) keptDays.forEach(d->{ if(d.evening()!=null) keptEvenings.add(d.evening()); });
+        return spare.subList(used,spare.size()).stream().filter(p->!keptEvenings.contains(p.placeId())).limit(MAX_RESERVE).toList();
     }
 
     /**

@@ -239,7 +239,9 @@ class ItineraryRevisionIntegrationTests {
         assertThat(revision.added()).extracting(PlaceRef::placeId).containsExactly(herb);
         finish(again.job());
         mvc.perform(get("/travel/recommendations/itineraries/"+again.job()).session(session)).andExpect(status().isOk())
-            .andExpect(content().string(containsString("참고: 요청한 &#39;전동성당&#39;은 확인된 교체 후보에 없어서 비슷한 곳으로 바꿨어요.")));
+            .andExpect(content().string(containsString("참고: 요청한 &#39;전동성당&#39;은 확인된 교체 후보에 없어서 비슷한 곳으로 바꿨어요.")))
+            // 빠진 관광지가 없으면 AI 설명 꼬리말은 그대로다.
+            .andExpect(content().string(containsString("AI 설명: 비슷한 실내 체험관으로 바꿨어요. (배치와 조건 확인은 다시 했어요)")));
 
         var similar=new OpenAiRevisionClient.Proposal(false,null,List.of(target),List.of(herb),null,null,null,"비슷한 곳으로 바꿨어요.",false,
             List.of("전동성당"),false);
@@ -423,6 +425,9 @@ class ItineraryRevisionIntegrationTests {
         String keptLine=page.lines().filter(line->line.contains("유지한 관광지: ") && line.contains("장소만 유지하고")).findFirst().orElseThrow();
         assertThat(keptLine).doesNotContain(dropped).contains(names.get(before.get(0).getFirst()));
         assertThat(page).contains("넣지 못한 기존 관광지: "+String.join(", ",dropped));
+        // AI 설명은 일정을 짜기 전에 받은 글이라, 빠진 곳이 있으면 '확인을 다시 했다'는 꼬리말 대신 실제와 다를 수 있다고 알린다(2026-11-30).
+        assertThat(page).contains("AI 설명: 2일차에 체험관을 더했어요. (일정을 짜기 전에 쓴 설명이에요. 실제로는 위에 적은 대로 일부 관광지가 빠졌어요)")
+            .doesNotContain("배치와 조건 확인은 다시 했어요");
     }
 
     // 그날의 관광지를 모두 빼면 다른 날에서 옮겨 와야 하므로 예전처럼 다시 배치한다.

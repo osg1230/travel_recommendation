@@ -68,7 +68,8 @@
 <p th:unless="${droppedKeptNames.isEmpty()}" th:text="${'넣지 못한 기존 관광지: ' + #strings.listJoin(droppedKeptNames, ', ') + ' (하루 시간이 모자라거나 가는 길이 멀어 뺐어요)'}"></p>
 <p th:if="${rev.reason != null and rev.reason != 'DIRECT' and rev.request == null}" th:text="${'교체 이유: ' + T(com.travel.travel_recommendation.service.ItineraryJobService.ReplaceReason).valueOf(rev.reason).label}"></p>
 <p th:if="${rev.request != null}" th:text="${'요청한 내용: ' + rev.request}"></p>
-<p th:if="${rev.explanation != null}" th:text="${'AI 설명: ' + rev.explanation + ' (배치와 조건 확인은 다시 했어요)'}"></p>
+<!--/* AI 설명은 일정을 짜기 전에 받은 글이다. 시간이 모자라 빠진 곳이 있으면 설명과 실제 일정이 다를 수 있어 꼬리말로 알린다. */-->
+<p th:if="${rev.explanation != null}" th:text="${'AI 설명: ' + rev.explanation + (droppedKeptNames.isEmpty() ? ' (배치와 조건 확인은 다시 했어요)' : ' (일정을 짜기 전에 쓴 설명이에요. 실제로는 위에 적은 대로 일부 관광지가 빠졌어요)')}"></p>
 <p class="notice" th:unless="${rev.missingPlaces().isEmpty()}"
    th:text="${'참고: 요청한 ''' + #strings.listJoin(rev.missingPlaces(), ''', ''') + '''' + T(com.travel.travel_recommendation.service.ReadableText).particle(#strings.listJoin(rev.missingPlaces(), ''), '은') + ' 확인된 교체 후보에 없어서 비슷한 곳으로 바꿨어요. 원하는 장소가 있다면 장소 목록에서 ''카카오에서 장소 더 찾아보기''로 후보를 늘린 뒤 다시 요청해 보세요.'}"></p>
 <!--/* 원래 고른 식당·숙소를 지금 다시 확인하지 못해 다른 곳으로 고른 경우 */-->
