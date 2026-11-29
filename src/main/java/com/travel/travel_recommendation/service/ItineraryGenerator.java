@@ -173,9 +173,15 @@ public class ItineraryGenerator {
             }
             if(best>=0) dayOf.put(place.placeId(),best+1);
         }
+        // 마지막 날에 먼저 넣은 곳에서 너무 멀어 넣지 못한 필수 장소(날 번호 → 장소). 그날은 이 장소부터 넣고 다시 짠다(아래 catch 설명).
+        Map<Integer,PlaceCandidate> startWith=new HashMap<>();
         for(int day=1;day<=dayCount;day++) {
             // 그날 관광지를 다른 순서로 다시 넣어 볼 때 되돌릴 수 있게, 그날 전까지 쓴 음식점을 기억해 둔다.
             var restaurantsBefore=Set.copyOf(usedRestaurants);
+            // 그날을 처음부터 다시 짜게 되면 되돌릴 값들(남은 관광지·예비 관광지·갈 수 없어 뺀 곳·직전 종류)도 기억해 둔다.
+            var remainingBefore=List.copyOf(remaining); var reserveBefore=List.copyOf(reserve);
+            var unreachableBefore=List.copyOf(unreachable); var routeErrorBefore=routeError; String lastKindBefore=lastKind;
+            PlaceCandidate retryFirst=null;
             var builder=new DayBuilder(input,locations,routes,deadline,previous,day,usedRestaurants,foods);
             PlaceCandidate stay=hotel!=null && day<dayCount?hotel:null;
             boolean dinnerDay=TripConstraints.includesDinner(builder.end);
@@ -249,8 +255,11 @@ public class ItineraryGenerator {
                 // 하루의 첫 관광지는 그날의 중심 장소다. 그 뒤로는 가까운 관광지를 이어서 고른다. 최단 경로 보장은 아니다.
                 // 직전 관광지와 종류가 같으면(예: 해수욕장 다음 해수욕장) 거리를 두 배로 쳐서, 조금 멀어도 다른 종류를 먼저 고른다.
                 // 종류는 AI가 고른 주된 활동(예: 해변·해안길·숲길은 모두 걷기·풍경)이 있으면 그것으로 본다(2026-11-03).
-                boolean forceCenter=!spare && !centerTried && dayCenter!=null && remaining.contains(dayCenter) && !skipToday.contains(dayCenter.placeId());
-                centerTried=true;
+                // 그날 맨 처음에 두기로 한 필수 장소(startWith)가 있으면 중심 장소보다 먼저 넣고, 중심 장소는 그다음에 넣어 본다.
+                var firstToday=startWith.get(today);
+                boolean forceFirst=!spare && visits==0 && firstToday!=null && remaining.contains(firstToday) && !skipToday.contains(firstToday.placeId());
+                boolean forceCenter=!forceFirst && !spare && !centerTried && dayCenter!=null && remaining.contains(dayCenter) && !skipToday.contains(dayCenter.placeId());
+                if(!forceFirst) centerTried=true;
                 // 그날 같은 활동을 MAX_SAME_ACTIVITY_DAILY곳 넣었으면 그 활동은 다른 곳이 없을 때만 고른다.
                 Map<String,Long> activityCount=new HashMap<>();
                 placed.forEach(p->activityCount.merge(input.activityOf(p),1L,Long::sum));
@@ -258,12 +267,12 @@ public class ItineraryGenerator {
                 Map<String,Long> sceneCount=new HashMap<>();
                 placed.forEach(p->sceneCount.merge(scene(p),1L,Long::sum));
                 // 빠지면 안 되는 곳(필수·수정 요청으로 더한 곳)을 그날 먼저 넣고, 그 안에서는 '이동 부담 − 가치'가 가장 작은 곳을 고른다(nextCost).
-                var next=forceCenter?dayCenter:pool.stream().min(Comparator.<PlaceCandidate>comparingInt(p->mustVisit.contains(p.placeId())?0:1)
+                var next=forceFirst?firstToday:forceCenter?dayCenter:pool.stream().min(Comparator.<PlaceCandidate>comparingInt(p->mustVisit.contains(p.placeId())?0:1)
                     .thenComparingInt(p->tooMany(input,activityCount,sceneCount,p)?1:0)
                     .thenComparing(order(builder.date,p->anchor==null?remaining.indexOf(p)
                         :nextCost(input,locations,anchor,p,previousKind,true)))).orElseThrow();
                 // 종류를 보지 않았다면 직전과 같은 종류를 골랐을 때만 "다른 종류로 골랐다"고 이유에 적는다.
-                boolean variedKind=!forceCenter && anchor!=null && !previousKind.isEmpty() && pool.stream()
+                boolean variedKind=!forceFirst && !forceCenter && anchor!=null && !previousKind.isEmpty() && pool.stream()
                     .min(order(builder.date,p->nextCost(input,locations,anchor,p,previousKind,false)))
                     .filter(p->!p.equals(next) && previousKind.equals(input.activityOf(p))).isPresent();
                 var mark=builder.mark();
@@ -278,8 +287,16 @@ public class ItineraryGenerator {
                     if(spare && UNREACHABLE_CODES.contains(error.getCode())) { builder.reset(mark); reserve.remove(next); continue; }
                     // 이 관광지를 넣으려다 한 구간이 이동 상한(자동차 2시간·대중교통 1시간 30분)을 넘거나 경로가 없으면 이 곳만 빼고 다음 후보를 본다.
                     if(UNREACHABLE_CODES.contains(error.getCode())) {
-                        if(mustVisit.contains(next.placeId()))
+                        if(mustVisit.contains(next.placeId())) {
+                            // 필수 장소가 '지금 있는 곳'에서만 먼 것일 수 있다(2026-11-30). 부산 대중교통 일정에서 1일차 중심 장소 감지해변 다음에
+                            // 필수 장소 광안리해변테마거리를 넣으려다 1시간 30분을 넘어, 다른 날에 넣어 보지도 않고 일정 전체가 실패했다.
+                            // ① 다른 날이 남았으면 오늘은 넘기고 그날 다시 넣어 본다.
+                            // ② 마지막 날이면 이 필수 장소를 그날 맨 처음에 두고 그날을 다시 짠다(필수 장소가 중심 장소보다 먼저다).
+                            // 맨 처음에 둬도 갈 수 없거나, 일정을 그대로 두는 수정안의 날이면 예전처럼 이름과 함께 알린다.
+                            if(!keepsDay && day<dayCount) { builder.reset(mark); skipToday.add(next.placeId()); routeError=error; continue; }
+                            if(!keepsDay && visits>0 && !startWith.containsKey(day)) { retryFirst=next; break; }
                             throw failure(error.getCode(),"'"+next.name()+"'까지 가는 길이 "+legLimitText(input.transport())+"을 넘거나 경로를 찾지 못했어요. 필수 방문 장소에서 빼거나 이동수단을 바꿔 주세요.");
+                        }
                         builder.reset(mark); remaining.remove(next); unreachable.add(next); routeError=error;
                         // 빠진 자리는 예비 관광지로 채운다. 이미 일정에 있는 종류와 다른 곳을 먼저 쓴다.
                         var replacement=takeReserve(reserve,remaining,days,builder,locations,addresses,deadline,lastDraft);
@@ -287,7 +304,7 @@ public class ItineraryGenerator {
                         continue;
                     }
                     // 중심 장소가 오늘 휴무 등으로 들어가지 않으면 오늘은 다른 곳부터 시작한다.
-                    if(forceCenter && DAY_FULL_CODES.contains(error.getCode())) { builder.reset(mark); skipToday.add(next.placeId()); continue; }
+                    if((forceCenter || forceFirst) && DAY_FULL_CODES.contains(error.getCode())) { builder.reset(mark); skipToday.add(next.placeId()); continue; }
                     // 첫 관광지부터 들어가지 않으면 그대로 실패를 알린다. 그 뒤라면 이 곳은 다음 날로 넘기고 오늘 들어갈 다른 곳을 본다.
                     if(visits==0 || !DAY_FULL_CODES.contains(error.getCode())) throw error;
                     builder.reset(mark); skipToday.add(next.placeId()); misses++; continue;
@@ -296,6 +313,14 @@ public class ItineraryGenerator {
                 last=next; visits++; lastKind=input.activityOf(next);
                 placed.add(next); if(spare) spareNotes.put(next.placeId(),spareReason);
                 dineIfLate(builder,next,null,stay,dinnerDay,hadLunch);
+            }
+            // 필수 장소를 맨 처음에 두고 그날을 다시 짜기로 했으면, 그날 시작 때의 값으로 되돌리고 같은 날을 한 번 더 돈다.
+            if(retryFirst!=null) {
+                startWith.put(day,retryFirst);
+                remaining.clear(); remaining.addAll(remainingBefore); reserve.clear(); reserve.addAll(reserveBefore);
+                unreachable.clear(); unreachable.addAll(unreachableBefore); routeError=routeErrorBefore; lastKind=lastKindBefore;
+                usedRestaurants.clear(); usedRestaurants.addAll(restaurantsBefore);
+                day--; continue;
             }
             // 갈 수 있는 관광지가 남지 않아 하루를 비워 두게 되면 일정을 만들지 않는다.
             if(visits==0) throw routeError!=null?routeError:failure("INSUFFICIENT_PLACES",day+"일차에 넣을 관광지가 부족해요. 여행 기간을 줄이거나 장소 목록에서 후보를 더 찾아 주세요.");

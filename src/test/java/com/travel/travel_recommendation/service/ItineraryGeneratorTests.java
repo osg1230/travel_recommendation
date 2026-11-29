@@ -477,6 +477,56 @@ class ItineraryGeneratorTests {
         assertThat(days.get(1)).containsExactlyInAnyOrder(30L,29L);
         generator.validate(input,result);
     }
+    /** 장소 1과 60을 바로 잇는 구간만 자동차 2시간을 넘게 한다(양쪽 방향 모두). 다른 구간은 10분이다. */
+    private void makeLegBetween1And60TooLong() {
+        when(maps.travelTime(any(),any(),any())).thenAnswer(invocation->{
+            KakaoMapClient.Location a=invocation.getArgument(0), b=invocation.getArgument(1);
+            double west=Math.min(a.longitude(),b.longitude()), east=Math.max(a.longitude(),b.longitude());
+            boolean between1And60=Math.abs(west-128.801)<0.0001 && Math.abs(east-128.860)<0.0001;
+            return new KakaoMapClient.TravelTime(invocation.getArgument(2),between1And60?7300:601,3000,Instant.now());
+        });
+    }
+    // 필수 장소(60)가 1일차 중심 장소(1)에서만 너무 멀면 일정 전체를 실패시키지 않고 다른 날에 넣는다(2026-11-30).
+    // 부산 대중교통 1박 2일에서 1일차 중심 장소 감지해변 다음에 필수 장소 광안리해변테마거리를 넣으려다
+    // "가는 길이 1시간 30분을 넘거나 경로를 찾지 못했어요"로 초안을 만들지 못했다(2일차 중심 장소에서는 갈 수 있었다).
+    @Test void requiredPlaceTooFarFromTheFirstDayCenterGoesToAnotherDay() {
+        makeLegBetween1And60TooLong();
+        var conditions=new ConfirmedTravelConditions("KEYWORD","","강릉",LocalDate.of(2026,10,1),LocalDate.of(2026,10,2),2,null,2,true,false,List.of(),"");
+        // 중심 장소는 1(1일차)·30(2일차)이고, 나머지 45·50·60은 모두 30 쪽에 더 가깝다.
+        var pool=new PlaceCandidateView(UUID.randomUUID(),new DestinationCandidate(99L,"강릉","강원","소개","https://www.gn.go.kr/",LocalDateTime.of(2026,9,1,0,0)),2,true,
+            List.of(place(1),place(30),place(60),place(45),place(50)),List.of(place(16)),List.of(place(4),place(28)));
+        var input=new Input(pool.jobId(),pool,conditions,LocalTime.of(9,0),LocalTime.of(18,0),KakaoMapClient.Transport.CAR,60,
+            null,new Constraints(List.of(60L),null,false,null,List.of(),null,List.of(1L,30L)),List.of());
+        var result=generator.generate(input);
+        var days=visitsByDay(result);
+        // 하루 안의 순서는 더 짧은 길로 다시 잡힐 수 있어 날짜별 묶음만 본다.
+        assertThat(days.get(0)).containsExactlyInAnyOrder(1L,45L,50L);
+        assertThat(days.get(1)).containsExactlyInAnyOrder(30L,60L);
+        assertThat(result.skipped()).isEmpty();
+        generator.validate(input,result);
+    }
+    // 마지막 날에도 먼저 넣은 중심 장소(1)에서 필수 장소(60)로 갈 수 없으면, 필수 장소를 그날 맨 처음에 두고 그날을 다시 짠다.
+    // 필수 장소가 먼저라, 필수 장소에서 갈 수 없는 중심 장소는 빼고 결과에 적는다(예전에는 일정 전체가 실패했다).
+    @Test void requiredPlaceTooFarFromTheLastDayCenterStartsThatDayInstead() {
+        makeLegBetween1And60TooLong();
+        var base=input(1,LocalTime.of(18,0));
+        var pool=new PlaceCandidateView(base.places().jobId(),base.places().destination(),1,false,
+            List.of(place(1),place(60),place(2)),List.of(),base.places().restaurants());
+        var input=new Input(base.recommendationId(),pool,base.conditions(),base.start(),base.end(),base.transport(),60,
+            null,new Constraints(List.of(60L),null,false,null,List.of(),null,List.of(1L)),List.of());
+        var result=generator.generate(input);
+        assertThat(visitsByDay(result).getFirst()).containsExactly(60L,2L);
+        assertThat(result.skipped()).extracting(PlaceRef::placeId).containsExactly(1L);
+        generator.validate(input,result);
+        // 필수 장소(60)가 어디서도 갈 수 없는 곳이면(60을 잇는 구간이 모두 2시간 초과) 예전처럼 일정을 만들지 않는다.
+        doAnswer(invocation->{
+            KakaoMapClient.Location a=invocation.getArgument(0), b=invocation.getArgument(1);
+            boolean touches60=Math.abs(Math.max(a.longitude(),b.longitude())-128.860)<0.0001;
+            return new KakaoMapClient.TravelTime(invocation.getArgument(2),touches60?7300:601,3000,Instant.now());
+        }).when(maps).travelTime(any(),any(),any());
+        assertThatThrownBy(()->generator.generate(input)).isInstanceOfSatisfying(RecommendationException.class,e->
+            assertThat(e.getCode()).isEqualTo("TRAVEL_TIME_EXCEEDED"));
+    }
     // 중심 장소 둘이 서로 가까우면(1·2는 약 90m) 날을 나누지 않고 1일차에 함께 넣는다. 다음 날 같은 곳으로 되돌아가지 않게 하기 위해서다.
     @Test void nearbyCenterPlacesShareTheFirstDay() {
         var conditions=new ConfirmedTravelConditions("KEYWORD","","강릉",LocalDate.of(2026,10,1),LocalDate.of(2026,10,2),2,null,2,true,false,List.of(),"");
