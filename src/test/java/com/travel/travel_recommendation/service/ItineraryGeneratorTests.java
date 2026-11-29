@@ -550,6 +550,30 @@ class ItineraryGeneratorTests {
         assertThat(result.skipped()).isEmpty();
         generator.validate(input,result);
     }
+    // 여행 범위가 넓으면 2km를 조금 넘는 두 중심 장소도 같은 동네로 보고 한 날에 넣는다(2026-11-30).
+    // 부산 일정(관광지가 약 19km에 걸쳐 있음)에서 영도의 감지해변·국립해양박물관이 약 2.02km라 다른 날로 나뉘어 이틀 모두 영도에 갔다.
+    @Test void centersThatAreCloseForAWideTripShareADay() {
+        var conditions=new ConfirmedTravelConditions("KEYWORD","","강릉",LocalDate.of(2026,10,1),LocalDate.of(2026,10,2),2,null,2,true,false,List.of(),"");
+        // 중심 장소 1·25는 약 2.1km 떨어져 있고, 필수 장소 200과 180·190·195는 그쪽에서 약 16~17.5km 떨어진 무리다(경도 0.001 = 약 88m).
+        var pool=new PlaceCandidateView(UUID.randomUUID(),new DestinationCandidate(99L,"강릉","강원","소개","https://www.gn.go.kr/",LocalDateTime.of(2026,9,1,0,0)),2,true,
+            List.of(place(200),place(1),place(25),place(190),place(195),place(180)),List.of(place(16)),List.of(place(4),place(28),place(185)));
+        var input=new Input(pool.jobId(),pool,conditions,LocalTime.of(9,0),LocalTime.of(18,0),KakaoMapClient.Transport.CAR,60,
+            null,new Constraints(List.of(200L),null,false,null,List.of(),null,List.of(1L,25L)),List.of());
+        var result=generator.generate(input);
+        var days=visitsByDay(result);
+        // 두 중심 장소가 같은 날이고, 다른 날에는 먼 쪽 무리만 간다.
+        assertThat(days.get(0)).contains(1L,25L);
+        assertThat(days.get(1)).doesNotContain(1L,25L).contains(190L,195L,180L);
+        generator.validate(input,result);
+        // 같은 2.1km라도 여행 범위가 좁으면(관광지가 약 2.6km 안) 전처럼 날을 나눈다.
+        var narrow=new PlaceCandidateView(UUID.randomUUID(),pool.destination(),2,true,
+            List.of(place(1),place(25),place(2),place(3),place(29),place(30)),List.of(place(16)),List.of(place(4),place(28)));
+        var narrowInput=new Input(narrow.jobId(),narrow,conditions,LocalTime.of(9,0),LocalTime.of(18,0),KakaoMapClient.Transport.CAR,60,
+            null,new Constraints(List.of(),null,false,null,List.of(),null,List.of(1L,25L)),List.of());
+        var narrowDays=visitsByDay(generator.generate(narrowInput));
+        assertThat(narrowDays.get(0)).contains(1L).doesNotContain(25L);
+        assertThat(narrowDays.get(1)).contains(25L);
+    }
     // 중심 장소 둘이 서로 가까우면(1·2는 약 90m) 날을 나누지 않고 1일차에 함께 넣는다. 다음 날 같은 곳으로 되돌아가지 않게 하기 위해서다.
     @Test void nearbyCenterPlacesShareTheFirstDay() {
         var conditions=new ConfirmedTravelConditions("KEYWORD","","강릉",LocalDate.of(2026,10,1),LocalDate.of(2026,10,2),2,null,2,true,false,List.of(),"");
