@@ -179,6 +179,19 @@ public final class TripConstraints {
     /** 같은 종류의 관광지가 이 거리 안에 있으면 한 곳으로 본다. 예) 대릉원과 그 안의 천마총(약 250m). */
     static final int SAME_SPOT_METERS = 300;
 
+    /** 구역 이름으로 등록된 곳(…유적지구)은 이 거리 안에 다른 관광지가 있으면 그 관광지와 같은 곳으로 본다. */
+    static final int AREA_SPOT_METERS = 500;
+
+    /**
+     * "경주역사유적지구", "경주역사유적지구 대릉원지구"처럼 유적 여러 곳을 묶은 구역 이름인지 본다(2026-11-29).
+     * 구역 안의 대릉원·첨성대가 따로 후보에 있어, 그대로 두면 같은 곳을 구역 이름과 유적 이름으로 두 번 가는 일정이 된다.
+     * 분류가 '관광단지'·'문화유적'으로 제각각이라 종류로는 묶이지 않아 이름으로 판단한다.
+     */
+    static boolean heritageArea(PlaceCandidate place) {
+        String name = place.name() == null ? "" : place.name().strip();
+        return name.contains("유적") && name.endsWith("지구");
+    }
+
     /**
      * 종류가 같고 아주 가까운 관광지는 앞에 있는 한 곳만 남긴다. 대릉원 안의 천마총처럼 한 장소의 안쪽 시설이 따로 등록되어
      * 같은 곳을 두 번 방문하는 일정을 막기 위해서다. 주소가 달라 주소로는 거를 수 없어 종류와 직선거리로 판단한다.
@@ -188,6 +201,9 @@ public final class TripConstraints {
     public static List<PlaceCandidate> withoutSameSpot(List<PlaceCandidate> ordered, Collection<Long> keepIds) {
         var result = new ArrayList<PlaceCandidate>();
         for (var place : ordered) {
+            // 유적지구처럼 구역 이름으로 등록된 곳은 가까이에 개별 관광지가 있으면 뺀다. 순서와 상관없이 개별 관광지를 남긴다.
+            if (heritageArea(place) && !keepIds.contains(place.placeId()) && ordered.stream()
+                .anyMatch(other -> !heritageArea(other) && meters(other, place) <= AREA_SPOT_METERS)) continue;
             String kind = kind(place);
             boolean specific = place.subtype() != null && place.subtype().contains(">")
                 && !kind.isEmpty() && !kind.equals("관광,명소") && !kind.equals("문화유적");
