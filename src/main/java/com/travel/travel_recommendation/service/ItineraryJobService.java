@@ -515,10 +515,14 @@ public class ItineraryJobService {
      * 수정 요청으로 관광지·시간 말고 함께 바꾸는 것. null이면 원본 초안의 값을 그대로 쓴다.
      * transport는 이동수단, choices는 식당·숙소 선택, home은 집 출발·귀가(이동수단이 바뀌면 편도 시간도 다시 찾은 값)다.
      */
-    /** remove는 다른 곳으로 바꾸지 않고 일정에서 빼기만 하는 관광지다(직접 수정 화면의 '빼기'). */
-    public record Changes(KakaoMapClient.Transport transport,Choices choices,HomeTrip home,List<Long> remove) {
+    /**
+     * remove는 다른 곳으로 바꾸지 않고 일정에서 빼기만 하는 관광지다(직접 수정 화면의 '빼기').
+     * addDay는 더할 관광지를 넣어 달라고 말한 날(1일차=1)이고, 말하지 않았으면 null이다.
+     */
+    public record Changes(KakaoMapClient.Transport transport,Choices choices,HomeTrip home,List<Long> remove,Integer addDay) {
         static final Changes NONE=new Changes(null,null,null);
-        Changes(KakaoMapClient.Transport transport,Choices choices,HomeTrip home) { this(transport,choices,home,List.of()); }
+        Changes(KakaoMapClient.Transport transport,Choices choices,HomeTrip home) { this(transport,choices,home,List.of(),null); }
+        Changes(KakaoMapClient.Transport transport,Choices choices,HomeTrip home,List<Long> remove) { this(transport,choices,home,remove,null); }
     }
 
     /**
@@ -586,8 +590,9 @@ public class ItineraryJobService {
         // 하루 시간이 남으면 다시 들어가고, 시간을 줄인 수정안에서는 빠진다.
         // 관광지를 빼기만 하는 수정안은 나머지 일정을 날짜·순서 그대로 두므로, 남는 시간에 더 넣은 곳까지 모두 유지한다(2026-11-02).
         // 문장 수정 요청은 더할 곳이 없으면 빈 목록을, 직접 수정은 null을 넘긴다.
-        boolean sameFrame=need==0 && (add==null || add.isEmpty()) && start.equals(original.start()) && end.equals(original.end())
+        boolean sameTimes=start.equals(original.start()) && end.equals(original.end())
             && visitMinutes==original.visitMinutes() && (changes.transport()==null || changes.transport()==original.transport());
+        boolean sameFrame=need==0 && (add==null || add.isEmpty()) && sameTimes;
         boolean removeOnly=sameFrame && !changes.remove().isEmpty()
             && (changes.choices()==null || changes.choices().equals(original.choices()));
         // 식당·숙소만 바꾸는 수정안도 관광지의 날짜·순서는 그대로 둔다(2026-11-29). 예전에는 처음부터 다시 배치해서 식당만 바꿨는데
@@ -595,7 +600,12 @@ public class ItineraryJobService {
         boolean sameHome=changes.home()==null || changes.home().equals(original.home());
         boolean choicesOnly=sameFrame && chosen.isEmpty() && sameHome
             && changes.choices()!=null && !changes.choices().equals(original.choices());
-        var keptDays=removeOnly || choicesOnly?keptDays(originalResult,placed,chosen):null;
+        // 관광지를 더하는 수정안도 다른 관광지의 날짜·순서는 그대로 두고 새 곳만 끼워 넣는다(2026-11-29).
+        // 예전에는 처음부터 다시 배치해서 "2일차에 ○○ 추가"가 1일차에 들어가고 다른 날의 관광지까지 날짜가 바뀌었다.
+        // 다른 곳으로 바꾸거나(need) 하루 시간·체류시간·이동수단·집 출발을 함께 바꾸면 전처럼 다시 배치한다.
+        boolean adding=need==0 && add!=null && !add.isEmpty() && sameTimes && sameHome;
+        var keptDays=removeOnly || choicesOnly || adding?keptDays(originalResult,placed,chosen):null;
+        if(adding && keptDays!=null) keptDays=withAdded(keptDays,added,changes.addDay(),kept);
         var firm=firmPlaceIds(original);
         var keptFirm=kept.stream().filter(p->firm.contains(p.placeId())).toList();
         if(keptFirm.isEmpty() || keptDays!=null) keptFirm=kept;
@@ -750,7 +760,7 @@ public class ItineraryJobService {
                 && visit==original.visitMinutes() && transport==original.transport() && Objects.equals(home,original.home()) && choices.equals(before))
             return new AiRevision(null,"바꿀 내용을 찾지 못했어요. 어떤 관광지나 시간을 바꾸고 싶은지 조금 더 구체적으로 적어 주세요.");
         return new AiRevision(self().reviseAi(sourceId,login,hash,proposal.replace(),proposal.add(),start,end,visit,text,
-            proposal.explanation(),missing,new Changes(transport,choices,home)),null);
+            proposal.explanation(),missing,new Changes(transport,choices,home,List.of(),proposal.addDay())),null);
     }
 
     /** GPT에 수정안을 요청한다. 형식이 틀리면 사유를 알려 최대 2회 다시 요청한다. */
@@ -1142,6 +1152,41 @@ public class ItineraryJobService {
             days.add(new KeptDay(List.copyOf(visits),List.copyOf(meals),evening));
         }
         return List.copyOf(days);
+    }
+
+    /**
+     * 그대로 둘 일정(days)에 새로 더할 관광지를 끼워 넣는다. 사용자가 날을 말했으면(addDay) 그날에, 아니면 가장 가까운 날에 넣는다.
+     * 그날 안에서는 앞뒤 관광지와의 직선거리가 가장 덜 늘어나는 자리에 넣는다. 좌표를 모르는 곳이 있으면 거리를 잴 수 없으므로
+     * 관광지가 가장 적은 날의 맨 뒤에 넣는다. 여기서는 순서만 정하고, 시각과 그날 시간 안에 들어가는지는 일정을 만들 때 확인한다.
+     */
+    static List<KeptDay> withAdded(List<KeptDay> days,List<PlaceCandidate> added,Integer addDay,List<PlaceCandidate> kept) {
+        Map<Long,PlaceCandidate> byId=new HashMap<>();
+        kept.forEach(p->byId.put(p.placeId(),p)); added.forEach(p->byId.put(p.placeId(),p));
+        var visits=new ArrayList<List<Long>>();
+        days.forEach(d->visits.add(new ArrayList<>(d.visits())));
+        boolean located=byId.values().stream().allMatch(p->p.latitude()!=null && p.longitude()!=null);
+        for(var place:added) {
+            int bestDay=0, bestAt=0; double best=Double.MAX_VALUE;
+            for(int d=0;d<visits.size();d++) {
+                if(addDay!=null && addDay>=1 && addDay<=visits.size() && d!=addDay-1) continue;
+                var day=visits.get(d);
+                // 좌표가 없으면 맨 뒤 자리만 보고, 늘어나는 거리 대신 그날 관광지 수를 비교한다.
+                for(int at=located?0:day.size();at<=day.size();at++) {
+                    double cost=day.size();
+                    if(located) {
+                        var before=at==0?null:byId.get(day.get(at-1));
+                        var after=at==day.size()?null:byId.get(day.get(at));
+                        cost=(before==null?0:TripConstraints.meters(before,place))+(after==null?0:TripConstraints.meters(place,after))
+                            -(before==null || after==null?0:TripConstraints.meters(before,after));
+                    }
+                    if(cost<best) { best=cost; bestDay=d; bestAt=at; }
+                }
+            }
+            visits.get(bestDay).add(bestAt,place.placeId());
+        }
+        var result=new ArrayList<KeptDay>();
+        for(int d=0;d<days.size();d++) result.add(new KeptDay(List.copyOf(visits.get(d)),days.get(d).meals(),days.get(d).evening()));
+        return List.copyOf(result);
     }
 
     /** 초안에 실제로 배치된 관광지. 시간이 부족하거나 너무 멀어 빠진 관광지(skipped)는 유지·교체 대상에서 뺀다. */

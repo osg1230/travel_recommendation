@@ -387,6 +387,32 @@ class ItineraryRevisionIntegrationTests {
         for(int i=1;i<mealsBefore.size();i++) if(!mealsBefore.get(i).equals(lunch)) assertThat(mealsAfter.get(i)).isEqualTo(mealsBefore.get(i));
     }
 
+    // "2일차에 ○○ 추가"는 말한 날에 넣고, 다른 관광지의 날짜·순서는 그대로 둔다(2026-11-29).
+    // 예전에는 일정을 처음부터 다시 배치해 더한 곳이 1일차에 들어가고 다른 관광지의 날짜도 바뀌었다.
+    @Test void addingAPlaceOnANamedDayKeepsTheOtherVisits() {
+        var original=completedDraft();
+        long herb=spareId("허브 테스트 실내 체험관");
+        String text="2일차에 체험관도 넣어 주세요.";
+        when(ai.configured()).thenReturn(true);
+        when(ai.propose(any(),any(),any(),any(),any(),any(),eq(text),any())).thenReturn(new OpenAiRevisionClient.Proposal(false,null,
+            List.of(),List.of(herb),null,null,null,"2일차에 체험관을 더했어요.",false,List.of(),false,null,null,null,
+            null,List.of(),List.of(),null,null,null,2));
+        var result=schedules.aiRevise(original,null,hash,text);
+        assertThat(result.question()).isNull();
+        var keptDays=schedules.view(result.job(),null,hash).input().revision().keptDays();
+        assertThat(keptDays).hasSize(2);
+        assertThat(keptDays.get(1).visits()).contains(herb);
+        finish(result.job());
+
+        java.util.function.Function<UUID,List<List<Long>>> visits=id->schedules.view(id,null,hash).result().days().stream()
+            .map(day->day.items().stream().filter(i->"VISIT".equals(i.type())).map(i->i.placeId()).toList()).toList();
+        var before=visits.apply(original); var after=visits.apply(result.job());
+        assertThat(after.get(0)).isEqualTo(before.get(0));
+        assertThat(after.get(1)).contains(herb);
+        // 2일차에는 원래 그날 가던 곳만 남는다. 이 초안은 하루가 09~15시라 세 곳이 다 들어가지 않으면 그날의 한 곳이 빠질 수 있다.
+        assertThat(before.get(1)).containsAll(after.get(1).stream().filter(id->id!=herb).toList());
+    }
+
     // 그날의 관광지를 모두 빼면 다른 날에서 옮겨 와야 하므로 예전처럼 다시 배치한다.
     @Test void removingEveryPlaceOfADayArrangesAgain() {
         var original=completedDraft();

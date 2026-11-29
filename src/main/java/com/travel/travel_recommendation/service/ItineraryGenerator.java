@@ -160,11 +160,15 @@ public class ItineraryGenerator {
         var centers=separateCenters(chosenCenters,locations);
         // 하루 방문 수를 정했으면 정한 수만 넣고, 남는 시간을 예비 관광지로 채우지 않는다.
         boolean fillSpareTime=constraints==null || constraints.dailyVisits()==null;
+        // 중심 장소가 없는 날은 중심 장소들과 멀리 떨어진 필수 방문 장소를 그날의 기준점으로 삼아 주변 관광지를 같은 날로 묶는다(2026-11-29).
+        // 예전에는 필수 장소를 1일차에 먼저 넣어서, 부산에서 영도의 필수 장소(1일차)와 같은 영도의 박물관(2일차)이 다른 날로 나뉘고
+        // 대중교통 70분대 이동이 두 번 생겼다.
+        var anchors=dayAnchors(centers,places.attractions(),constraints,locations,dayCount);
         Map<Long,Integer> dayOf=new HashMap<>();
         for(var place:places.attractions()) {
             int best=-1; double bestDistance=Double.MAX_VALUE;
-            for(int i=0;i<centers.size();i++) {
-                double d=distance(locations.get(centers.get(i).placeId()),locations.get(place.placeId()));
+            for(int i=0;i<anchors.size();i++) {
+                double d=distance(locations.get(anchors.get(i).placeId()),locations.get(place.placeId()));
                 if(d<bestDistance) { bestDistance=d; best=i; }
             }
             if(best>=0) dayOf.put(place.placeId(),best+1);
@@ -187,8 +191,16 @@ public class ItineraryGenerator {
             final int today=day;
             PlaceCandidate dayCenter=day<=centers.size()?centers.get(day-1):null;
             boolean centerTried=false; Set<Long> skipToday=new HashSet<>(); int misses=0;
-            // 관광지를 빼기만 한 수정안은 그날 가기로 했던 곳을 같은 순서로 다시 넣는다. 시간·운영시간이 맞지 않으면 아래에서 평소처럼 고른다.
+            // 일정을 그대로 두는 수정안(빼기, 식당·숙소만 바꾸기, 더하기)은 그날 가기로 했던 곳을 같은 순서로 다시 넣는다.
+            // 시간·운영시간이 맞지 않으면 아래에서 그날 가기로 했던 곳들만 가지고 평소처럼 다시 고른다.
             var keptVisits=keptVisits(input,day,remaining);
+            final boolean keepsDay=keptDay(input,day)!=null;
+            if(keepsDay) {
+                // 다른 날에 두기로 한 곳을 오늘로 당겨 오지 않고, 오늘 가기로 한 곳은 모두 넣어 본다.
+                Set<Long> keptToday=Set.copyOf(keptDay(input,day).visits());
+                remaining.stream().filter(p->!keptToday.contains(p.placeId())).forEach(p->skipToday.add(p.placeId()));
+                target=keptVisits.size();
+            }
             boolean keptOrder=false;
             if(!keptVisits.isEmpty()) {
                 var mark=builder.mark();
@@ -201,7 +213,8 @@ public class ItineraryGenerator {
             while(!keptOrder && misses<MAX_MISSES) {
                 // 오늘 몫을 다 넣었거나 남은 관광지가 오늘 시간에 들어가지 않으면, 하루 시간이 남는 한 예비 관광지 중 가까운 곳을 더 넣는다.
                 boolean spare=visits>=target || remaining.stream().allMatch(p->skipToday.contains(p.placeId()));
-                if(spare && (!fillSpareTime || visits==0)) break;
+                // 일정을 그대로 두는 날은 남는 시간을 다른 예비 관광지로 채우지 않는다.
+                if(spare && (!fillSpareTime || visits==0 || keepsDay)) break;
                 // 예비 관광지로 더 채워도 하루 관광지는 TripConstraints.MAX_AUTO_DAILY곳까지다. 3곳은 한 곳 90분(기본 체류시간) 기준이라,
                 // 짧게 들르는 곳이 많아 그날 체류시간 합이 기본 체류시간 3곳분에 못 미치면 그 안에 들어가는 곳을 한 곳 더 넣는다(2026-10-31).
                 // 남는 시간은 쉬거나 저녁 관광에 쓴다.
@@ -224,13 +237,19 @@ public class ItineraryGenerator {
                     var choices=remaining.stream().filter(p->!skipToday.contains(p.placeId()) && !(centers.contains(p) && !p.equals(dayCenter))).toList();
                     if(choices.isEmpty()) choices=remaining.stream().filter(p->!skipToday.contains(p.placeId())).toList();
                     if(choices.isEmpty()) break;
-                    var own=choices.stream().filter(p->dayOf.getOrDefault(p.placeId(),today)==today).toList();
-                    pool=own.isEmpty()?choices:own;
+                    // 앞의 날에 넣지 못하고 남은 필수 장소(그날 휴무 등)도 오늘 먼저 본다.
+                    var own=choices.stream().filter(p->{
+                        int placeDay=dayOf.getOrDefault(p.placeId(),today);
+                        return placeDay==today || (placeDay<today && mustVisit.contains(p.placeId()));
+                    }).toList();
+                    // 일정을 그대로 두는 날은 오늘 가기로 한 곳만 남겨 두었으므로(위의 skipToday) 가까운 날을 다시 따지지 않는다.
+                    // 따지면 "1일차에 넣어 줘"라고 한 곳이 2일차 쪽에 가깝다는 이유로 맨 뒤로 밀려 들어가지 못했다.
+                    pool=own.isEmpty() || keepsDay?choices:own;
                 }
                 // 하루의 첫 관광지는 그날의 중심 장소다. 그 뒤로는 가까운 관광지를 이어서 고른다. 최단 경로 보장은 아니다.
                 // 직전 관광지와 종류가 같으면(예: 해수욕장 다음 해수욕장) 거리를 두 배로 쳐서, 조금 멀어도 다른 종류를 먼저 고른다.
                 // 종류는 AI가 고른 주된 활동(예: 해변·해안길·숲길은 모두 걷기·풍경)이 있으면 그것으로 본다(2026-11-03).
-                boolean forceCenter=!spare && !centerTried && dayCenter!=null && remaining.contains(dayCenter);
+                boolean forceCenter=!spare && !centerTried && dayCenter!=null && remaining.contains(dayCenter) && !skipToday.contains(dayCenter.placeId());
                 centerTried=true;
                 // 그날 같은 활동을 MAX_SAME_ACTIVITY_DAILY곳 넣었으면 그 활동은 다른 곳이 없을 때만 고른다.
                 Map<String,Long> activityCount=new HashMap<>();
@@ -423,15 +442,18 @@ public class ItineraryGenerator {
 
     private static String visitNote(Input input,PlaceCandidate place,String spareNote,boolean dayCenter,boolean chosenCenter,String avoidedKind) {
         var tags=new ArrayList<String>();
-        if(input.constraints()!=null && input.constraints().requiredPlaceIds().contains(place.placeId())) tags.add("필수 방문");
+        var conditions=input.conditions();
+        // 여행 목적(또는 AI가 제안한 여행 방향)에 맞는 시설인지. 이런 곳은 일정을 만들 때 서비스가 필수 장소로 미리 골라 둔다.
+        boolean purposePlace=conditions.purposeSearch()!=null && conditions.travelPurpose()!=null && !conditions.travelPurpose().isBlank()
+            && conditions.purposeSearch().places().stream().anyMatch(p->place.placeId().equals(p.placeId()));
+        // 목적 시설은 사용자가 직접 고른 곳이 아닐 수 있어 '필수 방문'(화면에는 "꼭 가 보고 싶다고 고른 곳")으로 적지 않고,
+        // 아래의 목적 꼬리표만 적는다(2026-11-29). 빼지 않고 꼭 넣는 것은 그대로다.
+        if(!purposePlace && input.constraints()!=null && input.constraints().requiredPlaceIds().contains(place.placeId())) tags.add("필수 방문");
         if(input.revision()!=null && input.revision().added().stream().anyMatch(p->p.placeId().equals(place.placeId()))) tags.add("수정 요청으로 추가");
         var festival=input.constraints()==null?null:input.constraints().festival();
         boolean festivalPlace=festival!=null && place.placeId().equals(festival.placeId());
         if(festivalPlace) tags.add("축제 장소");
-        var conditions=input.conditions();
-        if(conditions.purposeSearch()!=null && conditions.travelPurpose()!=null && !conditions.travelPurpose().isBlank()
-                && conditions.purposeSearch().places().stream().anyMatch(p->place.placeId().equals(p.placeId())))
-            tags.add(conditions.purposeLabel()+"("+shortText(conditions.travelPurpose().strip(),20)+") 관련");
+        if(purposePlace) tags.add(conditions.purposeLabel()+"("+shortText(conditions.travelPurpose().strip(),20)+") 관련");
         if(dayCenter || chosenCenter) tags.add("일정의 중심");
         // 내 기록 점수(즐겨찾기·4점 이상 평가한 관광지와 같은 종류)를 받은 곳. 점수가 오른 이유를 사용자가 알 수 있게 한다.
         if(input.likedKind(place)) tags.add("즐겨찾기·높게 평가한 곳과 비슷한 종류");
@@ -515,12 +537,12 @@ public class ItineraryGenerator {
         }
     }
 
-    /** 빼기 수정안에서 n일차에 그대로 둘 일정. 다른 초안이면 null이다. */
+    /** 일정을 그대로 두는 수정안(빼기·더하기, 식당·숙소만 바꾸기)에서 n일차에 그대로 둘 일정. 다른 초안이면 null이다. */
     private static KeptDay keptDay(Input input,int day) {
         return input.revision()==null?null:input.revision().keptDay(day);
     }
 
-    /** 빼기 수정안에서 그날 그대로 둘 낮 관광지 중 아직 넣지 않은 곳을 원래 순서대로 돌려준다. */
+    /** 일정을 그대로 두는 수정안에서 그날 그대로 둘 낮 관광지 중 아직 넣지 않은 곳을 정해 둔 순서대로 돌려준다. 더하기 수정안은 새로 더한 곳도 들어 있다. */
     private static List<PlaceCandidate> keptVisits(Input input,int day,List<PlaceCandidate> remaining) {
         var kept=keptDay(input,day);
         if(kept==null) return List.of();
@@ -1303,6 +1325,24 @@ public class ItineraryGenerator {
             if(kept.stream().noneMatch(k->kilometers(locations.get(k.placeId()),locations.get(center.placeId()))<SAME_DAY_CENTER_KM))
                 kept.add(center);
         return kept;
+    }
+
+    /**
+     * 날마다 관광지를 묶는 기준점. 중심 장소가 1일차부터 차례로 기준점이고, 중심 장소가 없는 날에는 앞의 기준점들과
+     * SAME_DAY_CENTER_KM 넘게 떨어진 필수 방문 장소를 기준점으로 둔다. 관광지는 가장 가까운 기준점의 날에 먼저 들어간다.
+     * 필수 장소 기준점은 날을 나누는 데만 쓰고, 중심 장소처럼 그날의 첫 관광지로 고정하지는 않는다.
+     */
+    private static List<PlaceCandidate> dayAnchors(List<PlaceCandidate> centers,List<PlaceCandidate> attractions,Constraints constraints,
+                                                   Map<Long,KakaoMapClient.Location> locations,int dayCount) {
+        var anchors=new ArrayList<>(centers);
+        if(constraints==null) return anchors;
+        for(var place:attractions) {
+            if(anchors.size()>=dayCount) break;
+            if(constraints.requiredPlaceIds().contains(place.placeId()) && anchors.stream()
+                    .noneMatch(a->kilometers(locations.get(a.placeId()),locations.get(place.placeId()))<SAME_DAY_CENTER_KM))
+                anchors.add(place);
+        }
+        return anchors;
     }
 
     /** 하루 항목 중 첫 숙소 도착의 위치. 없으면 -1이다. 저녁 관광 뒤 숙소 복귀는 두 번째 숙소 항목이다. */
