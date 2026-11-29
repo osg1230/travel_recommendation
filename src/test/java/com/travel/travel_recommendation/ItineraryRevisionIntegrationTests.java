@@ -354,6 +354,39 @@ class ItineraryRevisionIntegrationTests {
         assertThat(after.days().stream().flatMap(d->d.items().stream()).map(i->i.placeId())).doesNotContain(removed);
     }
 
+    // 식당만 바꾸는 수정안은 관광지의 날짜·순서와 바꾸지 않은 식당을 그대로 둔다(2026-11-29).
+    // 예전에는 일정을 처음부터 다시 배치해 관광 순서가 달라질 수 있었다.
+    @Test void changingOnlyARestaurantKeepsVisitsAndOtherMeals() {
+        // 식당이 한 곳뿐이면 빼 달라고 해도 다른 곳이 없어 그대로 쓰므로 식당을 하나 더 넣는다(롤백됨).
+        jdbc.update("""
+            INSERT INTO dbo.places(place_type,source_provider,source_place_id,place_name,region,address,subtype,description,source_url,verified_at)
+            VALUES('RESTAURANT','SYSTEM','TEST_REVISION_MEAL',N'테스트 순두부집',N'강원특별자치도 강릉시',N'강원특별자치도 강릉시 경포로 1200',
+                   N'한식',N'테스트 식당',N'https://www.gn.go.kr/',DATEADD(day,-1,SYSDATETIME()))""");
+        var original=completedDraft();
+        var before=schedules.view(original,null,hash).result();
+        long lunch=before.days().getFirst().items().stream().filter(i->i.type().equals("MEAL")).findFirst().orElseThrow().placeId();
+        String text="첫날 점심 식당은 다른 곳으로 바꿔 주세요.";
+        when(ai.configured()).thenReturn(true);
+        when(ai.propose(any(),any(),any(),any(),any(),any(),eq(text),any())).thenReturn(new OpenAiRevisionClient.Proposal(false,null,
+            List.of(),List.of(),null,null,null,"첫날 점심 식당을 바꿨어요.",false,List.of(),false,null,null,null,
+            null,List.of(lunch),List.of(),null));
+        var result=schedules.aiRevise(original,null,hash,text);
+        assertThat(result.question()).isNull();
+        assertThat(schedules.view(result.job(),null,hash).input().revision().keptDays()).hasSize(before.days().size());
+        finish(result.job());
+
+        // 관광지·숙소는 날짜와 순서가 같고, 바꿔 달라고 한 식당만 일정에서 빠진다.
+        java.util.function.Function<UUID,List<List<Long>>> visitsAndStays=id->schedules.view(id,null,hash).result().days().stream()
+            .map(day->day.items().stream().filter(i->List.of("VISIT","STAY").contains(i.type())).map(i->i.placeId()).toList()).toList();
+        assertThat(visitsAndStays.apply(result.job())).isEqualTo(visitsAndStays.apply(original));
+        var mealsBefore=before.days().stream().flatMap(d->d.items().stream()).filter(i->i.type().equals("MEAL")).map(i->i.placeId()).toList();
+        var mealsAfter=schedules.view(result.job(),null,hash).result().days().stream().flatMap(d->d.items().stream())
+            .filter(i->i.type().equals("MEAL")).map(i->i.placeId()).toList();
+        assertThat(mealsAfter).hasSameSizeAs(mealsBefore).doesNotContain(lunch);
+        // 바꾸지 않은 끼니는 같은 자리에 같은 식당이다.
+        for(int i=1;i<mealsBefore.size();i++) if(!mealsBefore.get(i).equals(lunch)) assertThat(mealsAfter.get(i)).isEqualTo(mealsBefore.get(i));
+    }
+
     // 그날의 관광지를 모두 빼면 다른 날에서 옮겨 와야 하므로 예전처럼 다시 배치한다.
     @Test void removingEveryPlaceOfADayArrangesAgain() {
         var original=completedDraft();

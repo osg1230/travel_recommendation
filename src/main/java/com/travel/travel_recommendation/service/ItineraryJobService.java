@@ -585,10 +585,17 @@ public class ItineraryJobService {
         // 원본이 남는 시간에 더 넣은 관광지는 '유지해야 하는 곳'으로 묶지 않고 예비 관광지 맨 앞에 둔다.
         // 하루 시간이 남으면 다시 들어가고, 시간을 줄인 수정안에서는 빠진다.
         // 관광지를 빼기만 하는 수정안은 나머지 일정을 날짜·순서 그대로 두므로, 남는 시간에 더 넣은 곳까지 모두 유지한다(2026-11-02).
-        boolean removeOnly=!changes.remove().isEmpty() && need==0 && add==null && start.equals(original.start()) && end.equals(original.end())
-            && visitMinutes==original.visitMinutes() && (changes.transport()==null || changes.transport()==original.transport())
+        // 문장 수정 요청은 더할 곳이 없으면 빈 목록을, 직접 수정은 null을 넘긴다.
+        boolean sameFrame=need==0 && (add==null || add.isEmpty()) && start.equals(original.start()) && end.equals(original.end())
+            && visitMinutes==original.visitMinutes() && (changes.transport()==null || changes.transport()==original.transport());
+        boolean removeOnly=sameFrame && !changes.remove().isEmpty()
             && (changes.choices()==null || changes.choices().equals(original.choices()));
-        var keptDays=removeOnly?keptDays(originalResult,placed,chosen):null;
+        // 식당·숙소만 바꾸는 수정안도 관광지의 날짜·순서는 그대로 둔다(2026-11-29). 예전에는 처음부터 다시 배치해서 식당만 바꿨는데
+        // 관광 순서가 달라질 수 있었고, 길찾기가 안 돼 추정 시간으로 만들 때는 유지한 관광지까지 가는 길이 상한을 넘는다며 실패했다(2026-11-28).
+        boolean sameHome=changes.home()==null || changes.home().equals(original.home());
+        boolean choicesOnly=sameFrame && chosen.isEmpty() && sameHome
+            && changes.choices()!=null && !changes.choices().equals(original.choices());
+        var keptDays=removeOnly || choicesOnly?keptDays(originalResult,placed,chosen):null;
         var firm=firmPlaceIds(original);
         var keptFirm=kept.stream().filter(p->firm.contains(p.placeId())).toList();
         if(keptFirm.isEmpty() || keptDays!=null) keptFirm=kept;
