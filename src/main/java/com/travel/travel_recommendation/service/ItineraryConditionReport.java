@@ -50,14 +50,22 @@ public final class ItineraryConditionReport {
 
     // 수정안은 사용자가 유지하기로 한 관광지를 빠짐없이 그대로 포함해야 한다(SFR-04-07).
     private static Check kept(Input input, Result result) {
-        var visited = visits(result).stream().map(Item::placeId).toList();
-        var missing = input.revision().kept().stream().filter(p -> !visited.contains(p.placeId())).map(PlaceRef::name).toList();
+        var missing = droppedKept(input.revision(), result).stream().map(PlaceRef::name).toList();
         // 관광지를 더하기만 한 수정안은 더한 곳이 먼저라, 시간이 모자라면 기존 관광지가 빠질 수 있다. 저장은 막지 않고 알린다.
         if (!missing.isEmpty() && ItineraryGenerator.addOnly(input.revision()))
             return new Check("유지한 관광지", Status.NEEDS_CHECK, "관광지를 더하느라 하루 시간이 모자라 빠진 기존 관광지: " + String.join(", ", missing));
         if (!missing.isEmpty()) return new Check("유지한 관광지", Status.UNMET, "빠진 관광지: " + String.join(", ", missing));
         return new Check("유지한 관광지", Status.MET, "유지하기로 한 " + input.revision().kept().size()
             + "곳을 모두 포함했어요. 방문 시각은 동선에 맞춰 다시 계산했어요.");
+    }
+
+    /**
+     * 수정안에서 유지하기로 했지만 만든 일정에는 들어가지 못한 관광지.
+     * 수정안 화면 머리말이 이런 곳을 '유지한 관광지'로 적지 않고 따로 알리는 데도 쓴다.
+     */
+    public static List<PlaceRef> droppedKept(Revision revision, Result result) {
+        var visited = visits(result).stream().map(Item::placeId).toList();
+        return revision.kept().stream().filter(p -> !visited.contains(p.placeId())).toList();
     }
 
     // 일정에 쓰기로 고른 관광지(필수 장소 포함)가 들어갔는지 확인한다. 시간이 부족하거나 너무 멀어 뺀 곳(skipped)은 이유와 함께 알린다.

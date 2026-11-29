@@ -389,7 +389,7 @@ class ItineraryRevisionIntegrationTests {
 
     // "2일차에 ○○ 추가"는 말한 날에 넣고, 다른 관광지의 날짜·순서는 그대로 둔다(2026-11-29).
     // 예전에는 일정을 처음부터 다시 배치해 더한 곳이 1일차에 들어가고 다른 관광지의 날짜도 바뀌었다.
-    @Test void addingAPlaceOnANamedDayKeepsTheOtherVisits() {
+    @Test void addingAPlaceOnANamedDayKeepsTheOtherVisits() throws Exception {
         var original=completedDraft();
         long herb=spareId("허브 테스트 실내 체험관");
         String text="2일차에 체험관도 넣어 주세요.";
@@ -411,6 +411,18 @@ class ItineraryRevisionIntegrationTests {
         assertThat(after.get(1)).contains(herb);
         // 2일차에는 원래 그날 가던 곳만 남는다. 이 초안은 하루가 09~15시라 세 곳이 다 들어가지 않으면 그날의 한 곳이 빠질 수 있다.
         assertThat(before.get(1)).containsAll(after.get(1).stream().filter(id->id!=herb).toList());
+
+        // 수정안 화면 머리말: 더하느라 빠진 곳은 '유지한 관광지'에 적지 않고 '넣지 못한 기존 관광지'로 따로 알린다(2026-11-30).
+        // 예전에는 일정에 없는 곳도 '유지한 관광지'에 그대로 적혀 있었다.
+        var names=schedules.view(original,null,hash).input().places().attractions().stream()
+            .collect(java.util.stream.Collectors.toMap(PlaceCandidate::placeId,PlaceCandidate::name));
+        var dropped=before.get(1).stream().filter(id->!after.get(1).contains(id)).map(names::get).toList();
+        assertThat(dropped).as("이 초안은 2일차에 세 곳이 들어가지 않아 기존 관광지 한 곳이 빠진다").isNotEmpty();
+        String page=mvc.perform(get("/travel/recommendations/itineraries/"+result.job()).session(session)).andExpect(status().isOk())
+            .andReturn().getResponse().getContentAsString();
+        String keptLine=page.lines().filter(line->line.contains("유지한 관광지: ") && line.contains("장소만 유지하고")).findFirst().orElseThrow();
+        assertThat(keptLine).doesNotContain(dropped).contains(names.get(before.get(0).getFirst()));
+        assertThat(page).contains("넣지 못한 기존 관광지: "+String.join(", ",dropped));
     }
 
     // 그날의 관광지를 모두 빼면 다른 날에서 옮겨 와야 하므로 예전처럼 다시 배치한다.

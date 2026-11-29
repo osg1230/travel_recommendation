@@ -447,6 +447,14 @@ public class ItineraryController {
         }
         // '다른 관광지로 다시 만들기'로 만든 초안이면 이전 초안으로 돌아가는 링크를 보여 준다(실패·처리 중이어도).
         model.addAttribute("previousDraftId",job.input().revision()==null?job.input().previousJobId():null);
+        // 수정안 머리말의 '유지한 관광지'에는 실제로 일정에 들어간 곳만 적는다. 관광지를 더하느라 하루 시간이 모자라
+        // 빠진 곳은 따로 알린다(2026-11-30). 아직 만드는 중이라 결과가 없으면 유지하기로 한 곳을 모두 보여 준다.
+        if(job.input().revision()!=null) {
+            var kept=job.input().revision().kept();
+            var dropped=job.result()==null?List.<ItineraryPlan.PlaceRef>of():ItineraryConditionReport.droppedKept(job.input().revision(),job.result());
+            model.addAttribute("keptNames",kept.stream().filter(p->!dropped.contains(p)).map(ItineraryPlan.PlaceRef::name).toList());
+            model.addAttribute("droppedKeptNames",dropped.stream().map(ItineraryPlan.PlaceRef::name).toList());
+        }
         // 내 일정 저장은 회원만 할 수 있어 화면에서 로그인 여부를 구분한다.
         model.addAttribute("loggedIn",principal!=null);
         // 수정안이면 이어진 저장 일정에 덮어쓸 수 있게 대상 일정을 함께 보여 준다.
