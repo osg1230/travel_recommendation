@@ -58,7 +58,8 @@ public class ConditionReviewService {
         if (result == null || !result.isObject() || !result.propertyNames().equals(RESPONSE_FIELDS)) throw invalid();
         if (!result.get("isTravel").isBoolean()) throw invalid();
         if (!result.get("isTravel").booleanValue())
-            throw new ConditionAnalysisException("국내 여행 조건을 찾지 못했어요. 가고 싶은 지역이나 여행 목적을 적어 주세요.");
+            // 여행과 무관한 문장과 해외 여행 요청이 모두 여기로 온다. 해외 요청이 왜 안 되는지 알 수 있게 이유를 함께 적는다(2026-11-29).
+            throw new ConditionAnalysisException("국내 여행 조건을 찾지 못했어요. 해외 여행은 지원하지 않아요. 국내에서 가고 싶은 지역이나 여행 목적을 적어 주세요.");
         ConditionReviewForm form = new ConditionReviewForm();
         form.setRegion(text(result, "region"));
         form.setStartDate(text(result, "startDate"));
@@ -140,6 +141,7 @@ public class ConditionReviewService {
                     .map(org.springframework.validation.FieldError::getField).distinct().toList());
             throw invalid();
         }
+        unlikelyValueNotices(form, notices);
         // 조건 보완 화면은 마지막 날을 묻지 않고 출발일과 일수만 보여 준다. AI가 날짜만 찾았다면 일수를 날짜로 채워 둔다(검증을 통과한 날짜라 바로 계산한다).
         if (form.getDurationDays().isEmpty() && !form.getStartDate().isEmpty() && !form.getEndDate().isEmpty()) {
             form.setDurationDays(String.valueOf(ChronoUnit.DAYS.between(
@@ -205,6 +207,24 @@ public class ConditionReviewService {
                 clear(form, field);
             }
         }
+    }
+
+    /** 문장에서 읽은 전체 인원이 이 수 이상이면 한 일행의 여행으로 보기 어려워 맞는지 확인을 권한다. */
+    static final int LARGE_PARTY = 100;
+    /** 문장에서 읽은 총예산이 이 금액(원) 미만이면 잘못 읽었을 가능성이 커 맞는지 확인을 권한다. */
+    static final int SMALL_BUDGET = 10_000;
+
+    /**
+     * 형식은 맞지만 여행 조건으로 보기 어려운 인원·예산(예: 1,000명, 100원)은 지우지 않고 그대로 추천하되, 읽은 값이 맞는지 알린다(2026-11-29).
+     * 예전에는 아무 안내 없이 그대로 추천했다. 사용자가 직접 숫자를 넣는 조건 고르기에는 쓰지 않는다.
+     */
+    private static void unlikelyValueNotices(ConditionReviewForm form, List<String> notices) {
+        if (!form.getPartySize().isEmpty() && Integer.parseInt(form.getPartySize()) >= LARGE_PARTY)
+            notices.add("전체 인원을 " + String.format("%,d", Integer.parseInt(form.getPartySize()))
+                + "명으로 읽었어요. 숙소·식당과 예상 경비는 이렇게 많은 인원에 맞는지 확인하지 않아요. 다르면 조건 수정하기에서 고쳐 주세요.");
+        if (!form.getBudget().isEmpty() && new java.math.BigDecimal(form.getBudget()).compareTo(java.math.BigDecimal.valueOf(SMALL_BUDGET)) < 0)
+            notices.add("총예산을 " + String.format("%,d", new java.math.BigDecimal(form.getBudget()).longValue())
+                + "원으로 읽었어요. 금액이 맞는지 확인하고, 다르면 조건 수정하기에서 고쳐 주세요.");
     }
 
     private static String notice(String field, String code) {
