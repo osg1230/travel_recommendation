@@ -64,6 +64,13 @@ public class ItineraryGenerator {
      */
     private static final double SAME_DAY_CENTER_KM=2.0;
     /**
+     * 관광지가 넓게 퍼진 여행은 '같은 날 함께 들를 곳'으로 보는 거리도 넓힌다(2026-11-30). 고른 관광지 중 가장 먼 두 곳 사이
+     * 직선거리의 이 비율까지 묶되, SAME_DAY_MAX_KM을 넘기지 않는다(멀리 떨어진 섬 하나 때문에 지나치게 넓어지지 않게).
+     * 부산 일정(감지해변~해동용궁사 약 19km)에서 영도의 감지해변·국립해양박물관이 약 2.02km라 2km 기준으로는 다른 날로 나뉘어
+     * 이틀 모두 영도에 갔다. 19km의 15%는 약 2.9km라 이제 한 날로 묶인다.
+     */
+    private static final double SAME_DAY_SPAN_RATE=0.15, SAME_DAY_MAX_KM=5.0;
+    /**
      * 하루 순서를 다시 짤 때, 직선거리로 이만큼(km) 그리고 이 비율 이상 짧아질 때만 바꾼다.
      * 순서를 바꾸면 카카오 길찾기를 더 부르므로, 한 동네 안에서 몇백 m 줄어드는 정도로는 바꾸지 않는다.
      */
@@ -156,14 +163,16 @@ public class ItineraryGenerator {
         String lastKind="";
         // 일정의 중심 장소: 1일차부터 하루에 한 곳씩 그날 첫 관광지로 넣는다. 나머지 관광지는 가장 가까운 중심 장소의 날에 먼저 넣는다.
         // 서로 가까운 중심 장소(예: 불국사·석굴암)는 날을 나누면 다음 날 같은 곳으로 되돌아가게 되므로 앞의 곳 하루에 묶는다.
+        // '서로 가깝다'는 기준은 기본 2km이고, 관광지가 넓게 퍼진 여행은 그 범위에 맞춰 넓힌다(sameDayKm).
         var chosenCenters=centerPlaces(input,dayCount);
-        var centers=separateCenters(chosenCenters,locations);
+        double sameDayKm=sameDayKm(places.attractions(),locations);
+        var centers=separateCenters(chosenCenters,locations,sameDayKm);
         // 하루 방문 수를 정했으면 정한 수만 넣고, 남는 시간을 예비 관광지로 채우지 않는다.
         boolean fillSpareTime=constraints==null || constraints.dailyVisits()==null;
         // 중심 장소가 없는 날은 중심 장소들과 멀리 떨어진 필수 방문 장소를 그날의 기준점으로 삼아 주변 관광지를 같은 날로 묶는다(2026-11-29).
         // 예전에는 필수 장소를 1일차에 먼저 넣어서, 부산에서 영도의 필수 장소(1일차)와 같은 영도의 박물관(2일차)이 다른 날로 나뉘고
         // 대중교통 70분대 이동이 두 번 생겼다.
-        var anchors=dayAnchors(centers,places.attractions(),constraints,locations,dayCount);
+        var anchors=dayAnchors(centers,places.attractions(),constraints,locations,dayCount,sameDayKm);
         Map<Long,Integer> dayOf=new HashMap<>();
         for(var place:places.attractions()) {
             int best=-1; double bestDistance=Double.MAX_VALUE;
@@ -1343,30 +1352,42 @@ public class ItineraryGenerator {
     }
 
     /**
-     * 중심 장소 중 앞에서 이미 날을 받은 곳과 SAME_DAY_CENTER_KM 안에 있는 곳은 따로 날을 주지 않는다.
+     * 이 일정에서 '같은 날 함께 들를 곳'으로 보는 직선거리(km). 기본은 SAME_DAY_CENTER_KM이고, 고른 관광지가 넓게 퍼져 있으면
+     * 가장 먼 두 관광지 사이 거리의 SAME_DAY_SPAN_RATE만큼으로 넓힌다(SAME_DAY_MAX_KM까지).
+     * 예) 관광지가 19km에 걸친 부산 일정은 약 2.9km, 13km보다 좁게 모인 일정은 전처럼 2km다.
+     */
+    static double sameDayKm(List<PlaceCandidate> attractions,Map<Long,KakaoMapClient.Location> locations) {
+        double span=0;
+        for(var a:attractions) for(var b:attractions)
+            span=Math.max(span,kilometers(locations.get(a.placeId()),locations.get(b.placeId())));
+        return Math.min(SAME_DAY_MAX_KM,Math.max(SAME_DAY_CENTER_KM,span*SAME_DAY_SPAN_RATE));
+    }
+
+    /**
+     * 중심 장소 중 앞에서 이미 날을 받은 곳과 sameDayKm 안에 있는 곳은 따로 날을 주지 않는다.
      * 그런 곳은 일반 관광지로 남아 가장 가까운 중심 장소의 날에 먼저 들어간다.
      */
-    private static List<PlaceCandidate> separateCenters(List<PlaceCandidate> centers,Map<Long,KakaoMapClient.Location> locations) {
+    private static List<PlaceCandidate> separateCenters(List<PlaceCandidate> centers,Map<Long,KakaoMapClient.Location> locations,double sameDayKm) {
         var kept=new ArrayList<PlaceCandidate>();
         for(var center:centers)
-            if(kept.stream().noneMatch(k->kilometers(locations.get(k.placeId()),locations.get(center.placeId()))<SAME_DAY_CENTER_KM))
+            if(kept.stream().noneMatch(k->kilometers(locations.get(k.placeId()),locations.get(center.placeId()))<sameDayKm))
                 kept.add(center);
         return kept;
     }
 
     /**
      * 날마다 관광지를 묶는 기준점. 중심 장소가 1일차부터 차례로 기준점이고, 중심 장소가 없는 날에는 앞의 기준점들과
-     * SAME_DAY_CENTER_KM 넘게 떨어진 필수 방문 장소를 기준점으로 둔다. 관광지는 가장 가까운 기준점의 날에 먼저 들어간다.
+     * sameDayKm 넘게 떨어진 필수 방문 장소를 기준점으로 둔다. 관광지는 가장 가까운 기준점의 날에 먼저 들어간다.
      * 필수 장소 기준점은 날을 나누는 데만 쓰고, 중심 장소처럼 그날의 첫 관광지로 고정하지는 않는다.
      */
     private static List<PlaceCandidate> dayAnchors(List<PlaceCandidate> centers,List<PlaceCandidate> attractions,Constraints constraints,
-                                                   Map<Long,KakaoMapClient.Location> locations,int dayCount) {
+                                                   Map<Long,KakaoMapClient.Location> locations,int dayCount,double sameDayKm) {
         var anchors=new ArrayList<>(centers);
         if(constraints==null) return anchors;
         for(var place:attractions) {
             if(anchors.size()>=dayCount) break;
             if(constraints.requiredPlaceIds().contains(place.placeId()) && anchors.stream()
-                    .noneMatch(a->kilometers(locations.get(a.placeId()),locations.get(place.placeId()))<SAME_DAY_CENTER_KM))
+                    .noneMatch(a->kilometers(locations.get(a.placeId()),locations.get(place.placeId()))<sameDayKm))
                 anchors.add(place);
         }
         return anchors;
