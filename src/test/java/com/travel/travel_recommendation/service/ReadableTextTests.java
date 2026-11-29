@@ -11,6 +11,12 @@ class ReadableTextTests {
         assertThat(ReadableText.duration(150)).isEqualTo("2시간 30분");
     }
 
+    @Test void nightsShowsDayTripAndOvernightStays() {
+        assertThat(ReadableText.nights(1)).isEqualTo("당일");
+        assertThat(ReadableText.nights(2)).isEqualTo("1박 2일");
+        assertThat(ReadableText.nights(3)).isEqualTo("2박 3일");
+    }
+
     @Test void particleFollowsFinalConsonantOfTheLastSpokenLetter() {
         assertThat(ReadableText.particle("소돌해안일주 산책로", "은")).isEqualTo("는");
         assertThat(ReadableText.particle("전동성당", "은")).isEqualTo("은");

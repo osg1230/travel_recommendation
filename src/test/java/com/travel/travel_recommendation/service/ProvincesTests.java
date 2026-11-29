@@ -45,6 +45,10 @@ class ProvincesTests {
         assertThat(Provinces.isGwangju("전남광주통합특별시 광주")).isTrue();
         assertThat(Provinces.isGwangju("전남광주통합특별시 담양군")).isFalse();
         assertThat(Provinces.isGwangju("경기도 광주시")).isFalse();
+        // 화면에는 시스템 표기 대신 시·도 이름만 보여 준다. 다른 여행지 지역은 그대로다.
+        assertThat(Provinces.displayRegion("전남광주통합특별시 광주")).isEqualTo("전남광주통합특별시");
+        assertThat(Provinces.displayRegion("전남광주통합특별시 여수시")).isEqualTo("전남광주통합특별시 여수시");
+        assertThat(Provinces.displayRegion("부산광역시")).isEqualTo("부산광역시");
         assertThat(KakaoMapClient.regionOf("전남광주통합특별시 동구 문화전당로 38", java.util.List.of("전남광주통합특별시 광주"))).isEqualTo("전남광주통합특별시 광주");
         assertThat(KakaoMapClient.regionOf("전남광주통합특별시 담양군 죽녹원로 119", java.util.List.of("전남광주통합특별시 광주"))).isNull();
         // 광주만 시청 근처 반경으로 좁혀 찾는다. "광주 ○○" 검색에 전남 전체의 장소가 섞이기 때문이다.

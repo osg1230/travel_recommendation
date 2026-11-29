@@ -270,6 +270,7 @@ public final class ItineraryPlan {
      */
     /**
      * keptDays는 관광지를 빼기만 한 수정안에서 날짜별로 그대로 둘 일정이다(2026-11-02). 관광지를 뺐다고 다른 날의 일정까지 바뀌지 않게 한다.
+     * 식당·숙소만 바꾸는 수정안에도 넣어(2026-11-29) 관광지의 날짜·순서와 바꾸지 않은 식당을 그대로 둔다.
      * 다른 수정안과 이 값이 생기기 전의 작업 JSON에는 없으며(null), 그때는 일정을 처음부터 다시 배치한다.
      */
     public record Revision(UUID sourceJobId, List<PlaceRef> kept, List<PlaceRef> replaced, List<PlaceRef> added,
@@ -298,7 +299,7 @@ public final class ItineraryPlan {
         /** n일차에 그대로 둘 일정. 없으면 null이다. */
         public KeptDay keptDay(int day) { return keptDays == null || day > keptDays.size() ? null : keptDays.get(day - 1); }
     }
-    /** 빼기 수정안에서 하루에 그대로 둘 낮 관광지·식당(둘 다 방문 순서대로)과 저녁 관광(없으면 null)이다. */
+    /** 일정을 그대로 두는 수정안(관광지 빼기, 식당·숙소만 바꾸기)에서 하루에 그대로 둘 낮 관광지·식당(둘 다 방문 순서대로)과 저녁 관광(없으면 null)이다. */
     public record KeptDay(List<Long> visits, List<Long> meals, Long evening) {}
     public record Item(String type, Long placeId, String name, LocalTime start, LocalTime end,
                        String note, String mapUrl, String sourceUrl, Integer travelSeconds, Instant checkedAt) {

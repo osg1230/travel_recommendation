@@ -138,8 +138,8 @@ public class HomeTripService {
         // 버스 시간에는 집 ↔ 터미널 이동이 빠져 있고, 기차 시간에는 집 ↔ 역 이동이 들어 있다(근거에 적는다).
         if (transport == KakaoMapClient.Transport.PUBLIC_TRANSIT) {
             Leg best = kakao;
-            var train = outbound ? trains.fastest(home.location(), target.location(), tripDate)
-                : trains.fastest(target.location(), home.location(), null);
+            var train = outbound ? trains.fastest(home.location(), target.location(), tripDate, false)
+                : trains.fastest(target.location(), home.location(), null, true);
             if (train.isPresent() && train.get().minutes() <= 600 && (best == null || train.get().minutes() < best.minutes()))
                 best = new Leg(home.label(), train.get().minutes(), train.get().basis(), train.get().checkedAt());
             var bus = home.city() == null ? java.util.OptionalInt.empty() : buses.fastestMinutes(home.city(), destination);

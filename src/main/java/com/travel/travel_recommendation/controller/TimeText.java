@@ -29,7 +29,7 @@ public class TimeText {
     }
 
     /** 여행 일수를 "당일", "2박 3일"처럼 보여 준다. 조건 입력·추천·장소 화면이 같은 표기를 쓰게 한다. */
-    public String nights(int days) { return days == 1 ? "당일" : (days - 1) + "박 " + days + "일"; }
+    public String nights(int days) { return com.travel.travel_recommendation.service.ReadableText.nights(days); }
 
     /** 여행 날짜(시간대 없는 날짜)를 "10월 15일(목)"처럼 보여 준다. 일정의 일차 제목에 쓴다. 날짜가 없으면 "날짜 미정"이다. */
     public String day(LocalDate date) {

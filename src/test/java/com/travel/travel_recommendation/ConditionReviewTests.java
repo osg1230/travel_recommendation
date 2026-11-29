@@ -211,6 +211,22 @@ class ConditionReviewTests {
             assertThatThrownBy(() -> service.analyze(source, options.getChoices())).isInstanceOf(ConditionAnalysisException.class);
         }
     }
+    /** 문장에서 읽은 인원·예산이 여행 조건으로 보기 어려운 값이면 그대로 두되, 읽은 값이 맞는지 확인해 달라고 알린다. */
+    @Test void unlikelyPartySizeAndBudgetAreKeptWithAConfirmNotice() {
+        TravelConditionForm source = new TravelConditionForm();
+        source.setOriginalText("강릉 여행 1000명 예산 100원");
+        when(client.analyze(anyString(), anyMap())).thenReturn(result.deepCopy().put("partySize", 1000).put("budget", 100));
+        var analysis = service.analyze(source, options.getChoices());
+        assertThat(analysis.form().getPartySize()).isEqualTo("1000");
+        assertThat(analysis.form().getBudget()).isEqualTo("100");
+        assertThat(analysis.notices()).hasSize(2);
+        assertThat(analysis.notices().get(0)).startsWith("전체 인원을 1,000명으로 읽었어요.");
+        assertThat(analysis.notices().get(1)).startsWith("총예산을 100원으로 읽었어요.");
+
+        // 흔한 값(4명, 50만 원)에는 안내하지 않는다.
+        when(client.analyze(anyString(), anyMap())).thenReturn(result.deepCopy().put("partySize", 4).put("budget", 500000));
+        assertThat(service.analyze(source, options.getChoices()).notices()).isEmpty();
+    }
     /** 형식은 맞지만 값이 맞지 않는 칸은 그 칸만 비우고 안내한 뒤 나머지 조건으로 진행한다. */
     @Test void invalidAiValuesClearOnlyThatFieldWithNotice() {
         TravelConditionForm source = new TravelConditionForm();

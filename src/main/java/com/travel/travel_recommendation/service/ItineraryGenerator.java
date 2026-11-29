@@ -595,14 +595,21 @@ public class ItineraryGenerator {
         // 푸드코트·구내식당은 다른 음식점이 있으면 쓰지 않는다.
         var proper=meals.stream().filter(p->!PlaceCandidate.plainMeal(p.name(),p.subtype())).toList();
         var restaurants=!proper.isEmpty()?proper:meals.isEmpty()?all:meals;
-        // 빼기 수정안은 그날 먹기로 했던 식당을 같은 순서로 쓴다. 이미 쓴 곳을 건너뛰면 다음 끼니의 식당이 된다.
+        // 일정을 그대로 두는 수정안(관광지 빼기, 식당·숙소만 바꾸기)은 그날 먹기로 했던 식당을 같은 끼니 자리에 쓴다.
+        // 빼 달라고 했거나 지금 확인되지 않는 식당의 자리만 새로 고른다. 그때 다른 끼니에 그대로 둘 식당은 고르지 않는다
+        // (점심만 바꿨는데 저녁 식당이 점심으로 당겨지지 않게, 2026-11-29).
         var kept=keptDay(builder.input,builder.day);
-        if(kept!=null) for(Long id:kept.meals()) {
-            if(builder.usedRestaurants.contains(id)) continue;
-            var same=all.stream().filter(p->p.placeId().equals(id)).findFirst();
-            if(same.isPresent()) return same.get();
+        Set<Long> keptMeals=new HashSet<>();
+        if(kept!=null) {
+            builder.input.revision().keptDays().forEach(d->keptMeals.addAll(d.meals()));
+            int mealsToday=(int)builder.items.stream().filter(i->"MEAL".equals(i.type())).count();
+            if(mealsToday<kept.meals().size()) {
+                Long id=kept.meals().get(mealsToday);
+                var same=all.stream().filter(p->p.placeId().equals(id)).findFirst();
+                if(same.isPresent()) return same.get();
+            }
         }
-        var fresh=restaurants.stream().filter(p->!builder.usedRestaurants.contains(p.placeId())).toList();
+        var fresh=restaurants.stream().filter(p->!builder.usedRestaurants.contains(p.placeId()) && !keptMeals.contains(p.placeId())).toList();
         var from=builder.locations.get(after.placeId());
         var to=toward==null || toward.equals(after)?null:builder.locations.get(toward.placeId());
         // 식당까지 가는 부담(km). 다음에 갈 곳을 모르면 after에서의 직선거리, 알면 들르느라 더 가는 직선거리다.

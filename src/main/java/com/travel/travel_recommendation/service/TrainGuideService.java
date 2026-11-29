@@ -28,30 +28,46 @@ public class TrainGuideService {
     public record Leg(int minutes, String basis, Instant checkedAt) {}
 
     /**
-     * from에서 to까지 기차로 가는 편도 시간. from에서 가까운 역 2곳과 to에서 가까운 역 2곳 가운데 열차가 있는 첫 조합을 쓴다.
-     * 여행 날짜 시간표를 먼저 보고, 비어 있으면(먼 날짜는 등록 전) 오늘 시간표의 가장 짧은 소요시간을 쓰며 근거에 그 사실을 적는다.
+     * from에서 to까지 기차로 가는 편도 시간. 역은 기차 안내(guide)와 같은 기준으로 고른다. 집 쪽은 가까운 역 2곳, 여행지 쪽은
+     * 가까운 역 2곳에 20km 안의 역까지(모두 4곳) 보고, '열차 시간 + 역까지 직선거리 어림'이 가장 짧은 조합부터 쓴다.
+     * 예전에는 양쪽 다 가까운 역 2곳의 첫 조합만 써서, 안내는 부산역 KTX인데 일정은 센텀역 무궁화호로 계산됐다(2026-11-28).
+     * returning이 false면 to가 여행지(가는 길), true면 from이 여행지(돌아오는 길)다.
+     * 여행 날짜 시간표를 먼저 보고, 어느 조합에도 없으면(먼 날짜는 등록 전) 오늘 시간표의 가장 짧은 소요시간을 쓰며 근거에 그 사실을 적는다.
      * 전체 시간은 집→역 이동 + 승차 대기 15분 + 열차 + 역→관광지 이동이다. 열차나 역까지의 길을 찾지 못하면 비어 있다.
      */
-    public Optional<Leg> fastest(KakaoMapClient.Location from, KakaoMapClient.Location to, LocalDate tripDate) {
+    public Optional<Leg> fastest(KakaoMapClient.Location from, KakaoMapClient.Location to, LocalDate tripDate, boolean returning) {
         if (!trains.configured()) return Optional.empty();
-        for (var departure : TrainStations.nearest(from, ORIGIN_STATIONS)) {
-            for (var arrival : TrainStations.nearest(to, TARGET_STATIONS)) {
-                if (departure.id().equals(arrival.id())) continue;
-                Timetable timetable;
-                try { timetable = timetable(departure.id(), arrival.id(), tripDate); }
-                catch (RecommendationException error) {
-                    // 활용신청이 안 된 키면 다른 조합도 모두 실패하므로 바로 그만둔다.
-                    if ("TRAIN_AUTH".equals(error.getCode())) return Optional.empty();
-                    continue;
+        var departures = returning ? guideArrivals(from) : TrainStations.nearest(from, ORIGIN_STATIONS);
+        var arrivals = returning ? TrainStations.nearest(to, ORIGIN_STATIONS) : guideArrivals(to);
+        LocalDate today = LocalDate.now(ZoneId.of("Asia/Seoul"));
+        List<LocalDate> dates = tripDate != null && tripDate.isAfter(today) ? List.of(tripDate, today) : List.of(today);
+        for (var date : dates) {
+            // 이 날짜에 열차가 다니는 역 조합을 모두 모은다.
+            List<StationPair> pairs = new ArrayList<>();
+            for (var departure : departures) {
+                for (var arrival : arrivals) {
+                    if (departure.id().equals(arrival.id())) continue;
+                    List<TrainClient.Train> found;
+                    try { found = trains.trains(departure.id(), arrival.id(), date); }
+                    catch (RecommendationException error) {
+                        // 활용신청이 안 된 키면 다른 조합도 모두 실패하므로 바로 그만둔다.
+                        if ("TRAIN_AUTH".equals(error.getCode())) return Optional.empty();
+                        continue;
+                    }
+                    if (found.isEmpty()) continue;
+                    int train = found.stream().mapToInt(TrainClient.Train::minutes).min().orElseThrow();
+                    pairs.add(new StationPair(departure, arrival, train, train + accessMinutes(from, departure) + accessMinutes(to, arrival)));
                 }
-                if (timetable == null) continue;
-                int train = timetable.trains().stream().mapToInt(TrainClient.Train::minutes).min().orElseThrow();
+            }
+            // 어림한 전체 시간이 짧은 조합부터 실제 길찾기를 해 본다. 카카오 길찾기는 고른 조합에만 쓴다.
+            pairs.sort(Comparator.comparingInt(StationPair::estimate));
+            for (var pair : pairs) {
                 try {
-                    int toStation = maps.travelTime(from, departure.location(), KakaoMapClient.Transport.PUBLIC_TRANSIT).minutes();
-                    int fromStation = maps.travelTime(arrival.location(), to, KakaoMapClient.Transport.PUBLIC_TRANSIT).minutes();
-                    int total = toStation + BOARDING_WAIT + train + fromStation;
-                    return Optional.of(new Leg(total, "기차 · " + departure.name() + "역 → " + arrival.name() + "역 약 " + ReadableText.duration(train) + "("
-                        + (timetable.today() ? "오늘 운행 기준" : "여행 날짜 운행 기준") + ") + 승차 대기 " + BOARDING_WAIT
+                    int toStation = maps.travelTime(from, pair.departure().location(), KakaoMapClient.Transport.PUBLIC_TRANSIT).minutes();
+                    int fromStation = maps.travelTime(pair.arrival().location(), to, KakaoMapClient.Transport.PUBLIC_TRANSIT).minutes();
+                    int total = toStation + BOARDING_WAIT + pair.train() + fromStation;
+                    return Optional.of(new Leg(total, "기차 · " + pair.departure().name() + "역 → " + pair.arrival().name() + "역 약 " + ReadableText.duration(pair.train()) + "("
+                        + (date.equals(today) ? "오늘 운행 기준" : "여행 날짜 운행 기준") + ") + 승차 대기 " + BOARDING_WAIT
                         + "분 + 역까지·역에서 대중교통 이동(카카오 길찾기)", Instant.now()));
                 } catch (RecommendationException error) {
                     if ("MAP_AUTH".equals(error.getCode())) throw error;
@@ -61,6 +77,9 @@ public class TrainGuideService {
         }
         return Optional.empty();
     }
+
+    /** 열차가 다니는 역 조합. train은 가장 짧은 열차 시간(분), estimate는 역까지 가는 시간을 직선거리로 어림해 더한 전체 시간(분)이다. */
+    private record StationPair(TrainStations.Station departure, TrainStations.Station arrival, int train, int estimate) {}
 
     /** 찾은 시간표. today는 여행 날짜가 아니라 오늘 시간표를 썼다는 뜻이다. */
     private record Timetable(List<TrainClient.Train> trains, LocalDate date, boolean today) {}

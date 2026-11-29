@@ -84,6 +84,14 @@ public final class Provinces {
         return region != null && !region.isBlank() && normalizeAddress(region).equals(GWANGJU_PROVINCE + " " + GWANGJU);
     }
 
+    /**
+     * 화면에 보여 줄 여행지 지역 이름. 광주의 "전남광주통합특별시 광주"는 5개 구를 묶으려고 지은 시스템 표기라
+     * 여행지 이름(광주) 아래에 그대로 적으면 어색하다. 광주만 시·도 이름으로 줄이고 나머지는 그대로 보여 준다.
+     */
+    public static String displayRegion(String region) {
+        return isGwangju(region) ? officialName(GWANGJU) : region;
+    }
+
     /** 주소가 광주 5개 구 안인지. 예) "전남광주통합특별시 북구 …", "광주 동구 …" → true. */
     public static boolean inGwangju(String address) {
         return address != null && !address.isBlank() && normalizeAddress(address).startsWith(GWANGJU_PROVINCE + " " + GWANGJU + " ");

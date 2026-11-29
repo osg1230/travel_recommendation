@@ -152,6 +152,20 @@ class TripConstraintsTests {
         // 사용자가 필수로 고른 곳은 가까워도 빼지 않는다.
         assertThat(TripConstraints.withoutSameSpot(ordered, List.of(2L))).containsExactlyElementsOf(ordered);
     }
+    // 경주 실제 좌표(카카오 2026-11-29). 구역 이름으로 등록된 '…유적지구'는 가까이에 개별 유적이 있으면 순서가 앞이어도 뺀다.
+    // 가까운 관광지가 없는 산성지구와, 사용자가 필수로 고른 구역은 그대로 둔다.
+    @Test void heritageAreaEntriesGiveWayToThePlacesInsideThem() {
+        var district = located(1, "경주역사유적지구", "여행 > 관광,명소 > 관광단지", 35.83208, 129.22274);
+        var tombsDistrict = located(2, "경주역사유적지구 대릉원지구", "여행 > 관광,명소 > 문화유적", 35.83858, 129.21178);
+        var daereungwon = located(3, "대릉원", "여행 > 관광,명소 > 문화유적 > 릉,묘,총", 35.83819, 129.21333);
+        var cheomseongdae = located(4, "첨성대", "여행 > 관광,명소 > 문화유적", 35.83472, 129.21900);
+        var fortressDistrict = located(5, "경주역사유적 산성지구", "여행 > 관광,명소 > 문화유적", 35.84044, 129.26529);
+        var ordered = List.of(district, tombsDistrict, daereungwon, cheomseongdae, fortressDistrict);
+        assertThat(TripConstraints.withoutSameSpot(ordered, List.of()))
+            .containsExactly(daereungwon, cheomseongdae, fortressDistrict);
+        assertThat(TripConstraints.withoutSameSpot(ordered, List.of(2L)))
+            .containsExactly(tombsDistrict, daereungwon, cheomseongdae, fortressDistrict);
+    }
     private static PlaceCandidate located(long id, String name, String subtype, double lat, double lon) {
         return new PlaceCandidate(id, name, "경북 경주시 " + id, subtype, "", "https://place.map.kakao.com/" + id, "",
             LocalDateTime.of(2026, 10, 5, 0, 0), lon, lat, "KAKAO", null);

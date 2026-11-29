@@ -13,10 +13,10 @@
     <details th:if="${analyzed}"><summary>입력한 문장과 분석 안내 보기</summary><p class="travel-story" th:text="${originalText}"></p><p th:text="${analysisSummary}"></p></details>
     <p th:if="${choicesUnavailable}" class="notice" role="alert">선택지를 불러오지 못했어요. 잠시 후 다시 시도해 주세요.</p>
     <p th:if="${analysisError != null}" class="notice" role="alert" th:text="${analysisError}"></p>
-    <!--/* 문장 분석에서 지원하지 않는 값(8일 이상, 지난 출발일 등)이나 해석하지 못한 칸은 비우고 여기서 알린다. */-->
+    <!--/* 문장 분석 안내: 지원하지 않는 값(8일 이상, 지난 출발일 등)이나 해석하지 못해 비운 칸, 맞는지 확인이 필요한 값(1,000명·100원 등)을 알린다. */-->
     <div th:if="${analysisNotices != null and !analysisNotices.isEmpty()}" class="notice" role="status">
         <ul><li th:each="notice : ${analysisNotices}" th:text="${notice}"></li></ul>
-        <p>비운 칸은 필요하면 아래에서 채워 주세요.</p>
+        <p>다른 내용은 아래에서 고치거나 채워 주세요.</p>
     </div>
     <!--/* 제출하면 버튼을 잠가 같은 요청이 두 번 가지 않게 한다(submit-loading.js). */-->
     <form th:action="@{/travel/conditions/confirm}" th:object="${reviewForm}" method="post" novalidate

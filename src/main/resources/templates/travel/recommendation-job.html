@@ -10,10 +10,10 @@
     <p class="intro" role="status" th:text="${job.message}" data-job-message></p>
     <div class="waiting-bar" th:if="${job.pending}" aria-hidden="true"></div>
     <p class="notice" role="status" th:if="${jobNotice != null}" th:text="${jobNotice}"></p>
-    <!--/* 문장 분석에서 해석하지 못해 비운 칸. 비운 채로 추천했으니 필요하면 조건 수정하기에서 채운다. */-->
+    <!--/* 문장 분석 안내: 해석하지 못해 비운 칸, 다시 계산한 값, 맞는지 확인이 필요한 값(1,000명·100원 등). 이 상태로 추천했으니 다르면 조건 수정하기에서 고친다. */-->
     <div class="notice" role="status" th:if="${analysisNotices != null and !analysisNotices.isEmpty()}">
         <ul><li th:each="notice : ${analysisNotices}" th:text="${notice}"></li></ul>
-        <p>비운 조건은 빼고 추천했어요. 필요하면 아래 '조건 수정하기'에서 채워 주세요.</p>
+        <p>이 내용으로 추천했어요. 다르면 아래 '조건 수정하기'에서 고쳐 주세요.</p>
     </div>
     <section class="condition-section" th:if="${conditions != null}">
         <h2>이런 여행을 찾고 있어요</h2>
@@ -50,7 +50,7 @@
             </figure>
             <div class="destination-body">
             <h2 th:text="${candidate.name}"></h2>
-            <p class="card-region" th:text="${candidate.region}"></p><p th:text="${candidate.description}"></p>
+            <p class="card-region" th:text="${T(com.travel.travel_recommendation.service.Provinces).displayRegion(candidate.region)}"></p><p th:text="${candidate.description}"></p>
             <div class="card-source"><a th:href="${candidate.sourceUrl}" target="_blank" rel="noopener noreferrer">공식 관광 정보 보기</a></div>
             </div>
         </section>
@@ -74,7 +74,7 @@
             </figure>
             <div class="destination-body">
             <h2 th:text="${item.rank + '순위 · ' + item.destination.name}"></h2>
-            <p class="card-region" th:text="${item.destination.region}"></p>
+            <p class="card-region" th:text="${T(com.travel.travel_recommendation.service.Provinces).displayRegion(item.destination.region)}"></p>
             <!--/* AI가 여러 여행 방향을 제안한 경우 이 여행지에 고른 방향을 먼저 보여 준다. */-->
             <p class="card-region" th:if="${item.direction != null}" th:text="${'이런 여행으로 추천 · ' + item.direction}"></p>
             <p th:text="${item.reason}"></p>
