@@ -85,6 +85,19 @@ class ItineraryConditionReportTests {
         });
         assertThat(status(ItineraryConditionReport.evaluate(input,result),"이동시간")).isEqualTo(Status.NEEDS_CHECK);
     }
+    // 수정안에서 유지하기로 했지만 일정에 들어가지 못한 곳만 골라낸다(2026-11-30).
+    // 수정안 화면 머리말이 이런 곳을 '유지한 관광지'로 적지 않고 따로 알리는 데 쓴다.
+    @Test void keptPlaceLeftOutOfTheScheduleIsReportedAsDropped() {
+        var input=input(1,LocalDate.of(2026,10,1),null);
+        var result=generator.generate(input);
+        var visited=result.days().stream().flatMap(d->d.items().stream()).filter(i->i.type().equals("VISIT"))
+            .map(i->new PlaceRef(i.placeId(),i.name())).toList();
+        assertThat(visited).isNotEmpty();
+        var leftOut=new PlaceRef(7L,"장소7");
+        var kept=new ArrayList<>(visited); kept.add(leftOut);
+        var revision=new Revision(UUID.randomUUID(),kept,List.of(),List.of(new PlaceRef(8L,"장소8")),"DIRECT",Instant.now(),null,null,List.of());
+        assertThat(ItineraryConditionReport.droppedKept(revision,result)).containsExactly(leftOut);
+    }
     @Test void missingDateAndBudgetAreNotTreatedAsViolations() {
         var input=input(1,null,null);
         var report=ItineraryConditionReport.evaluate(input,generator.generate(input));
