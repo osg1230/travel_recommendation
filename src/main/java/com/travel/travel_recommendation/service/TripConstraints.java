@@ -224,10 +224,37 @@ public final class TripConstraints {
     }
 
     /** 두 장소 사이의 대략적인 직선거리(m). 좌표가 없으면 아주 먼 것으로 본다. */
-    private static double meters(PlaceCandidate a, PlaceCandidate b) {
-        if (a.latitude() == null || a.longitude() == null || b.latitude() == null || b.longitude() == null) return Double.MAX_VALUE;
-        double east = (a.longitude() - b.longitude()) * Math.cos(Math.toRadians(a.latitude())), north = a.latitude() - b.latitude();
+    static double meters(PlaceCandidate a, PlaceCandidate b) {
+        return meters(a.longitude(), a.latitude(), b.longitude(), b.latitude());
+    }
+
+    static double meters(Double lonA, Double latA, Double lonB, Double latB) {
+        if (latA == null || lonA == null || latB == null || lonB == null) return Double.MAX_VALUE;
+        double east = (lonA - lonB) * Math.cos(Math.toRadians(latA)), north = latA - latB;
         return Math.sqrt(east * east + north * north) * 111_000;
+    }
+
+    /** 이름 비교용 글자: 공백·기호를 빼고 한글·영문·숫자만 남긴다. 예) "동궁과 월지" → "동궁과월지". */
+    public static String compactName(String name) {
+        return name == null ? "" : name.replaceAll("[^가-힣A-Za-z0-9]", "");
+    }
+
+    /**
+     * 같은 관광지가 이름만 조금 달리 두 번 등록됐는지 본다(2026-11-29). 이름은 compactName으로 줄인 값을 받는다.
+     * 줄인 이름이 같거나, 한쪽 이름 앞에 지역 이름 같은 말이 4글자까지 더 붙은 경우다.
+     * 예) '동궁과 월지'·'동궁과월지', '경주 황리단길'·'황리단길', 'YTN서울타워'·'N서울타워'.
+     * 두 곳의 좌표를 모두 알면 SAME_SPOT_METERS 안에 있을 때만 같은 곳으로 본다(이름이 같은 다른 지점을 묶지 않게).
+     * 좌표를 모르는 곳(기본 등록 장소)이 있으면 이름이 완전히 같을 때만 같은 곳으로 본다.
+     */
+    public static boolean sameNamedSpot(String compactA, Double lonA, Double latA, String compactB, Double lonB, Double latB) {
+        if (compactA.length() < 2 || compactB.length() < 2) return false;
+        boolean equal = compactA.equals(compactB);
+        String longer = compactA.length() >= compactB.length() ? compactA : compactB;
+        String shorter = longer == compactA ? compactB : compactA;
+        boolean prefixed = shorter.length() >= 3 && longer.endsWith(shorter) && longer.length() - shorter.length() <= 4;
+        if (!equal && !prefixed) return false;
+        if (lonA == null || latA == null || lonB == null || latB == null) return equal;
+        return meters(lonA, latA, lonB, latB) <= SAME_SPOT_METERS;
     }
 
     private static double median(List<Double> values) {
