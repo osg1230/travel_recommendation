@@ -31,7 +31,7 @@
             </p>
             <h3><a th:href="@{/my/reservations/{id}(id=${r.id})}" th:text="${r.placeName}"></a></h3>
             <p th:text="${#temporals.format(r.usageStart, 'yyyy-MM-dd HH:mm') + ' ~ ' + #temporals.format(r.usageEnd, 'yyyy-MM-dd HH:mm')
-                + ' · ' + (r.unit == 'ROOM' ? (r.roomTypeName != null ? r.roomTypeName : '객실') + ' ' + r.quantity + '실 · ' : '') + '인원 ' + r.partySize + '명'}"></p>
+                + ' · ' + (r.unit == 'ROOM' ? r.nights + '박 · ' + (r.roomTypeName != null ? r.roomTypeName : '객실') + ' ' + r.quantity + '실 · ' : '') + '인원 ' + r.partySize + '명'}"></p>
             <div class="reserve-row-end">
                 <strong th:text="${'금액 ' + #numbers.formatInteger(r.amount, 1, 'COMMA') + '원'}"></strong>
                 <div class="reserve-row-actions">

@@ -109,7 +109,9 @@ public class SavedItineraryController {
         model.addAttribute("leftoverReservations",leftovers);
         // 일정표의 장소 옆에 예약 버튼을 붙일 수 있게 '일차-장소 ID'로 찾는 표를 함께 넘긴다.
         var bookableByItem=new java.util.HashMap<String,Object>();
-        for(var b:bookables) bookableByItem.putIfAbsent(b.dayNo()+"-"+b.itemPlaceId(),b);
+        // 연박으로 묶은 숙소는 묵는 날마다 같은 예약(입실일부터 n박)으로 이어 준다.
+        for(var b:bookables)
+            for(int night=0;night<b.nights();night++) bookableByItem.putIfAbsent((b.dayNo()+night)+"-"+b.itemPlaceId(),b);
         model.addAttribute("bookableByItem",bookableByItem);
         return "my/itinerary";
     }

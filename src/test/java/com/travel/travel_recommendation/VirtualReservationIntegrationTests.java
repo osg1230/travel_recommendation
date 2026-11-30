@@ -475,6 +475,59 @@ class VirtualReservationIntegrationTests {
         return id;
     }
 
+    // 2026-12-01 연박 예약: 같은 숙소에 3박이면 예약 1건·결제 1건으로 세 날짜의 객실을 함께 잡고, 취소하면 세 날짜 모두 되돌린다.
+    @Test void consecutiveNightsAtOneLodgingAreOneReservation() {
+        var owner=member();
+        var date=LocalDate.now(ZoneId.of("Asia/Seoul")).plusDays(30+RANDOM.nextInt(300));
+        long lodging=kakaoPlace("연박 펜션","강원특별자치도 강릉시 연박로 "+RANDOM.nextInt(100_000));
+        long itinerary=jdbc.queryForObject("""
+            INSERT INTO dbo.itineraries(user_id, destination_place_id, title, start_date, end_date, transportation, conditions_snapshot_json)
+            OUTPUT inserted.itinerary_id VALUES (?,?,N'연박 테스트',?,?,'CAR','{}')""",Long.class,owner.getId(),hotel,date,date.plusDays(3));
+        for(int day=0;day<4;day++)
+            jdbc.update("""
+                INSERT INTO dbo.itinerary_items(itinerary_id, day_no, sequence_no, item_type, place_id, start_at, end_at, activity)
+                VALUES (?,?,1,'STAY',?,?,?,N'숙박')""",itinerary,day+1,lodging,date.plusDays(day).atTime(17,0),date.plusDays(day).atTime(18,0));
+        var bookable=service.bookable(itinerary,owner.getLoginId(),Map.of(lodging,100_000));
+        stockIds.addAll(jdbc.queryForList("SELECT stock_id FROM dbo.reservation_stock WHERE place_id=?",Long.class,lodging));
+        // 3박(퇴실일 제외)을 한 줄로 묶는다.
+        assertThat(bookable).singleElement().satisfies(b->{
+            assertThat(b.dayNo()).isEqualTo(1);
+            assertThat(b.nights()).isEqualTo(3);
+            assertThat(b.checkOut()).isEqualTo(date.plusDays(3));
+        });
+        var first=bookable.getFirst().stock();
+        assertThat(service.bookableNights(first,itinerary,10)).isEqualTo(3);
+        // 일정보다 긴 4박은 거절한다.
+        assertThatThrownBy(()->service.reserve(owner.getLoginId(),first.stockId(),itinerary,1,2,4,UUID.randomUUID()))
+            .satisfies(e->assertThat(statusOf(e)).isEqualTo(HttpStatus.BAD_REQUEST));
+
+        // 신청 화면은 입실~퇴실과 3박을 보여 주고, 폼에 숙박 일수를 담는다. 주소의 일수가 일정보다 길면 일정에 맞춘다.
+        try {
+            mvc.perform(get("/my/reservations/new").param("stockId",String.valueOf(first.stockId())).param("itineraryId",String.valueOf(itinerary))
+                    .param("nights","9").with(user(owner.getLoginId())))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("(3박, 입실~퇴실)")))
+                .andExpect(content().string(containsString("name=\"nights\" value=\"3\"")));
+        } catch(Exception e) { throw new AssertionError(e); }
+
+        long id=service.reserveAndPay(owner.getLoginId(),first.stockId(),itinerary,1,2,3,UUID.randomUUID(),false);
+        var detail=service.detail(id,owner.getLoginId());
+        assertThat(detail.summary().nights()).isEqualTo(3);
+        assertThat(detail.summary().amount()).isEqualByComparingTo("300000");
+        assertThat(detail.summary().usageEnd()).isEqualTo(date.plusDays(3).atTime(11,0));
+        assertThat(detail.summary().status()).isEqualTo("CONFIRMED");
+        assertThat(detail.payments()).singleElement().satisfies(p->assertThat(p.amount()).isEqualByComparingTo("300000"));
+        String doubles="SELECT remaining_quantity FROM dbo.reservation_stock WHERE place_id=? AND room_type='STANDARD_DOUBLE' ORDER BY usage_start_at";
+        assertThat(jdbc.queryForList(doubles,Integer.class,lodging)).containsExactly(2,2,2);
+        // 일정에서는 묵는 날 어디서든 같은 예약으로 이어진다. 둘째 날로 신청 화면을 열어도 '이미 예약 있음'을 안다.
+        assertThat(service.bookable(itinerary,owner.getLoginId()).getFirst().activeReservationId()).isEqualTo(id);
+        assertThat(service.activeReservationOn(owner.getLoginId(),lodging,date.plusDays(2))).contains(id);
+
+        service.cancel(owner.getLoginId(),id);
+        assertThat(jdbc.queryForList(doubles,Integer.class,lodging)).containsExactly(3,3,3);
+        assertThat(count("SELECT COUNT(*) FROM dbo.reservation_logs WHERE reservation_id=? AND event_type='CANCEL'",id)).isEqualTo(3);
+    }
+
     @Test void withdrawalRestoresHeldStockAndDeletesReservationRecords() {
         var owner=member(); long stock=stock(3);
         long paid=service.reserve(owner.getLoginId(),stock,trip(owner),1,1,UUID.randomUUID());

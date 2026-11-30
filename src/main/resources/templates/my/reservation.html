@@ -28,6 +28,7 @@
         <table class="report-table">
             <tbody>
             <tr><th scope="row">이용 일시</th><td th:text="${#temporals.format(s.usageStart, 'yyyy-MM-dd HH:mm') + ' ~ ' + #temporals.format(s.usageEnd, 'yyyy-MM-dd HH:mm')
+                + (s.unit == 'ROOM' ? ' (' + s.nights + '박)' : '')
                 + (s.started() and !reservation.canceled() ? ' (이용 시작 시각 지남)' : '')}"></td></tr>
             <tr th:if="${s.unit == 'ROOM'}"><th scope="row">객실</th><td th:text="${(s.roomTypeName != null ? s.roomTypeName + ' · ' : '') + s.quantity + '실'}"></td></tr>
             <tr><th scope="row">인원</th><td th:text="${s.partySize + '명'}"></td></tr>
@@ -104,7 +105,7 @@
             <!--/* 단가는 예약(또는 마지막 변경) 당시 스냅샷의 1단위 가격이다. */-->
             <dt th:if="${s.unitPrice != null}">계산</dt>
             <dd th:if="${s.unitPrice != null}" th:text="${#numbers.formatInteger(s.unitPrice, 1, 'COMMA') + '원 × ' + s.quantity + (s.unit == 'ROOM' ? '실' : '명')
-                + ' = ' + #numbers.formatInteger(s.amount, 1, 'COMMA') + '원'}"></dd>
+                + (s.nights > 1 ? ' × ' + s.nights + '박' : '') + ' = ' + #numbers.formatInteger(s.amount, 1, 'COMMA') + '원'}"></dd>
         </dl>
         <p class="reserve-total"><span>금액</span><strong th:text="${#numbers.formatInteger(s.amount, 1, 'COMMA') + '원'}"></strong></p>
         <p class="help" th:if="${reservation.stock != null and reservation.stock.priceNote != null}" th:text="${reservation.stock.priceNote}"></p>

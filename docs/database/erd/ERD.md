@@ -207,6 +207,7 @@ erDiagram
         DATETIME2_3_ updated_at
         DATETIME2_3_ canceled_at
         ROWVERSION row_version
+        INT nights
     }
     virtual_payments {
         BIGINT payment_id PK

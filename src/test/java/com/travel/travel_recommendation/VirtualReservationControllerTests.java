@@ -75,7 +75,7 @@ class VirtualReservationControllerTests {
 
     @Test void bookingErrorsReturnToTheFormOrGiveAWayBack() throws Exception {
         // 매진처럼 다시 고를 수 있는 거절은 신청 화면으로 돌아가 이유를 보여 주고 입력값을 다시 채운다.
-        when(service.reserveAndPay(eq("member"),eq(12L),eq(7L),anyInt(),anyInt(),any(),anyBoolean()))
+        when(service.reserveAndPay(eq("member"),eq(12L),eq(7L),anyInt(),anyInt(),eq(1),any(),anyBoolean()))
             .thenThrow(new ResponseStatusException(HttpStatus.CONFLICT,"이 날짜는 매진됐어요. 다른 날짜를 골라 주세요."));
         mvc.perform(post("/my/reservations").with(user("member")).with(csrf()).param("stockId","12").param("itineraryId","7")
                 .param("quantity","1").param("partySize","2").param("requestKey",UUID.randomUUID().toString()))
@@ -85,7 +85,7 @@ class VirtualReservationControllerTests {
             .andExpect(flash().attribute("quantityInput",1))
             .andExpect(flash().attribute("partySizeInput",2));
         // 그 밖의 오류는 오류 화면에 '이전 화면으로'(신청 화면) 링크를 둔다.
-        when(service.reserveAndPay(eq("member"),eq(11L),eq(7L),anyInt(),anyInt(),any(),anyBoolean()))
+        when(service.reserveAndPay(eq("member"),eq(11L),eq(7L),anyInt(),anyInt(),eq(1),any(),anyBoolean()))
             .thenThrow(new ResponseStatusException(HttpStatus.NOT_FOUND,"연결할 내 일정을 찾지 못했어요."));
         mvc.perform(post("/my/reservations").with(user("member")).with(csrf()).param("stockId","11").param("itineraryId","7")
                 .param("quantity","1").param("partySize","2").param("requestKey",UUID.randomUUID().toString()))
@@ -103,7 +103,8 @@ class VirtualReservationControllerTests {
     @Test void theFormRefillsInputAndMarksAnExistingReservation() throws Exception {
         var stock=room(11L,FUTURE);
         when(service.stockForBooking(11L,7L,"member")).thenReturn(stock);
-        when(service.roomsForBooking(stock,7L)).thenReturn(List.of(stock));
+        when(service.bookableNights(stock,7L,1)).thenReturn(1);
+        when(service.roomsForBooking(stock,7L,1)).thenReturn(List.of(stock));
         when(service.activeReservationOn("member",30L,FUTURE.toLocalDate())).thenReturn(Optional.of(9L));
         mvc.perform(get("/my/reservations/new").param("stockId","11").param("itineraryId","7").with(user("member"))
                 .flashAttr("reserveError","객실당 최대 2명이에요. 객실 수를 늘려 주세요.").flashAttr("quantityInput",2).flashAttr("partySizeInput",5))
@@ -194,6 +195,26 @@ class VirtualReservationControllerTests {
             .andExpect(content().string(containsString("일정에서 빠진 장소의 예약")))
             .andExpect(content().string(containsString("href=\"/my/reservations/9\"")))
             .andExpect(content().string(containsString("연결된 예약은 취소되지 않고")));
+    }
+
+    // 2026-12-01 연박: 같은 숙소 3박은 예약 줄 하나와 '3박 한 번에 예약하기'로 묶고, 묵는 날마다 같은 예약 링크를 붙인다.
+    @Test void consecutiveNightsShowOneBookingForTheWholeStay() throws Exception {
+        var trip=new SavedItinerary.Summary(7L,"강릉 3박 일정","강릉",FUTURE.toLocalDate(),FUTURE.toLocalDate().plusDays(3),4,LocalDateTime.of(2026,9,20,1,0));
+        var days=new java.util.ArrayList<SavedItinerary.Day>();
+        for(int day=0;day<4;day++)
+            days.add(new SavedItinerary.Day(day+1,FUTURE.toLocalDate().plusDays(day),
+                List.of(new SavedItinerary.Item("STAY","숙박",LocalTime.of(17,0),LocalTime.of(18,0),"테스트 호텔","숙박","https://map","https://source",null,30L))));
+        when(itineraries.detail(7L,"member")).thenReturn(new SavedItinerary.Detail(trip,"자동차",days));
+        when(service.bookable(eq(7L),eq("member"),any())).thenReturn(List.of(new Bookable(1,30L,"숙박",room(11L,FUTURE),null,3)));
+        when(service.leftoverReservations(eq(7L),eq("member"),any())).thenReturn(List.of());
+        var page=mvc.perform(get("/my/itineraries/7").with(user("member")))
+            .andExpect(status().isOk())
+            .andExpect(content().string(containsString("3박 한 번에 예약하기")))
+            .andExpect(content().string(containsString("1~4일차 · 숙박")))
+            .andReturn().getResponse().getContentAsString();
+        // 1~3일차 숙박 항목마다 같은 연박 예약 링크(3박)가 붙고, 퇴실하는 4일차에는 붙지 않는다.
+        org.assertj.core.api.Assertions.assertThat(page.split("3박 예약하기",-1)).hasSize(4);
+        org.assertj.core.api.Assertions.assertThat(page).contains("/my/reservations/new?stockId=11&amp;itineraryId=7&amp;nights=3");
     }
 
     /** -Dtravel.ui.capture=true로 실행하면 그린 화면을 target/ui-check에 저장한다. 브라우저로 열어 배치를 확인할 때 쓴다. */

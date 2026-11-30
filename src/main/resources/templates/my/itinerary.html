@@ -74,7 +74,8 @@
                 <th:block th:if="${item.placeId != null and (item.type == 'VISIT' or item.type == 'STAY')}"
                           th:with="b=${bookableByItem.get(day.number + '-' + item.placeId)}">
                     <a class="button button-small" th:if="${b != null and b.activeReservationId == null and !b.past()}"
-                       th:href="@{/my/reservations/new(stockId=${b.stock.stockId},itineraryId=${itinerary.summary.id})}">예약하기</a>
+                       th:href="@{/my/reservations/new(stockId=${b.stock.stockId},itineraryId=${itinerary.summary.id},nights=${b.nights})}"
+                       th:text="${b.nights > 1 ? b.nights + '박 예약하기' : '예약하기'}">예약하기</a>
                     <span class="help" th:if="${b != null and b.activeReservationId == null and b.past()}">지난 날짜라 예약할 수 없어요</span>
                     <a class="button button-small button-quiet" th:if="${b != null and b.activeReservationId != null}"
                        th:href="@{/my/reservations/{rid}(rid=${b.activeReservationId})}">내 예약 보기</a>
@@ -117,14 +118,19 @@
     <section class="condition-section" th:unless="${bookables.isEmpty() and (leftoverReservations == null or leftoverReservations.isEmpty())}" aria-labelledby="reserve-title">
         <h2 id="reserve-title">예약</h2>
         <article class="place-row" th:each="b : ${bookables}">
-            <p class="help" th:text="${b.dayNo + '일차 · ' + b.itemTypeName + ' · ' + #temporals.format(b.stock.usageStart, 'yyyy-MM-dd')}"></p>
+            <!--/* 같은 숙소에 이어서 묵는 날은 '입실일 ~ 퇴실일 · n박' 한 줄로 묶어 예약 1건으로 잡는다. */-->
+            <p class="help" th:text="${b.nights > 1
+                ? (b.dayNo + '~' + (b.dayNo + b.nights) + '일차 · 숙박 · ' + #temporals.format(b.stock.usageStart, 'yyyy-MM-dd') + ' ~ ' + #temporals.format(b.checkOut(), 'yyyy-MM-dd') + ' · ' + b.nights + '박')
+                : (b.dayNo + '일차 · ' + b.itemTypeName + ' · ' + #temporals.format(b.stock.usageStart, 'yyyy-MM-dd'))}"></p>
             <h3 th:text="${b.stock.placeName}"></h3>
             <p th:text="${b.stock.room()
                 ? '스탠다드 더블 기준 ' + #numbers.formatInteger(b.stock.unitPrice, 1, 'COMMA') + '원 / 1실 1박 · 객실 종류는 예약 화면에서 골라요'
                 : '남은 수량 ' + b.stock.remaining + '명 · ' + #numbers.formatInteger(b.stock.unitPrice, 1, 'COMMA') + '원 / 1명'}"></p>
             <div class="place-links">
                 <a th:if="${b.activeReservationId != null}" th:href="@{/my/reservations/{rid}(rid=${b.activeReservationId})}">내 예약 보기</a>
-                <a th:if="${b.activeReservationId == null and !b.past()}" th:href="@{/my/reservations/new(stockId=${b.stock.stockId},itineraryId=${itinerary.summary.id})}">예약하기</a>
+                <a th:if="${b.activeReservationId == null and !b.past()}"
+                   th:href="@{/my/reservations/new(stockId=${b.stock.stockId},itineraryId=${itinerary.summary.id},nights=${b.nights})}"
+                   th:text="${b.nights > 1 ? b.nights + '박 한 번에 예약하기' : '예약하기'}">예약하기</a>
                 <span class="help" th:if="${b.activeReservationId == null and b.past()}">지난 날짜라 예약할 수 없어요</span>
             </div>
         </article>

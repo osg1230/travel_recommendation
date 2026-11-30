@@ -24,16 +24,35 @@ public final class VirtualReservationView {
         public String unitName() { return room() ? "객실" : "명"; }
     }
 
-    /** 저장 일정의 항목 중 같은 날짜에 가상 수량이 있는 장소. itemPlaceId는 일정표에서 그 항목을 찾는 데 쓴다. */
-    public record Bookable(int dayNo, Long itemPlaceId, String itemTypeName, Stock stock, Long activeReservationId) {
+    /**
+     * 저장 일정의 항목 중 같은 날짜에 가상 수량이 있는 장소. itemPlaceId는 일정표에서 그 항목을 찾는 데 쓴다.
+     * nights는 같은 숙소에 이어서 묵는 날 수다(2026-12-01). 연박이면 stock은 입실일 수량이고 예약 1건으로 모두 잡는다.
+     */
+    public record Bookable(int dayNo, Long itemPlaceId, String itemTypeName, Stock stock, Long activeReservationId, int nights) {
+        public Bookable(int dayNo, Long itemPlaceId, String itemTypeName, Stock stock, Long activeReservationId) {
+            this(dayNo, itemPlaceId, itemTypeName, stock, activeReservationId, 1);
+        }
         /** 이용 시작이 지난 날짜. 진행 중 예약이 없으면 '예약하기' 대신 지난 날짜라는 안내를 보여 준다. */
         public boolean past() { return started(stock.usageStart()); }
+        /** 마지막으로 묵는 날(퇴실 전날). */
+        public LocalDate lastNight() { return stock.usageStart().toLocalDate().plusDays(nights - 1); }
+        /** 퇴실일. */
+        public LocalDate checkOut() { return stock.usageStart().toLocalDate().plusDays(nights); }
+        public Bookable withNights(int count) { return new Bookable(dayNo, itemPlaceId, itemTypeName, stock, activeReservationId, count); }
     }
 
-    /** unitPrice는 예약(또는 마지막 변경) 당시 스냅샷에 남긴 1단위 가격이다. */
+    /**
+     * unitPrice는 예약(또는 마지막 변경) 당시 스냅샷에 남긴 입실일의 1단위 가격이다.
+     * nights는 숙박 일수(관광시설은 1)이고, 연박이면 usageEnd는 퇴실일 시각이다.
+     */
     public record Summary(Long id, String placeName, LocalDateTime usageStart, LocalDateTime usageEnd, int quantity,
                           int partySize, String unit, BigDecimal amount, String status, String paymentStatus,
-                          LocalDateTime createdAt, String roomTypeName, BigDecimal unitPrice) {
+                          LocalDateTime createdAt, String roomTypeName, BigDecimal unitPrice, int nights) {
+        public Summary(Long id, String placeName, LocalDateTime usageStart, LocalDateTime usageEnd, int quantity,
+                       int partySize, String unit, BigDecimal amount, String status, String paymentStatus,
+                       LocalDateTime createdAt, String roomTypeName, BigDecimal unitPrice) {
+            this(id, placeName, usageStart, usageEnd, quantity, partySize, unit, amount, status, paymentStatus, createdAt, roomTypeName, unitPrice, 1);
+        }
         public String statusName() { return VirtualReservationView.statusName(status); }
         /** 결제 없이(또는 실패한 결제만 남기고) 취소된 예약은 '결제 없음', 결제한 뒤 취소했으면 '환불 완료'로 보여 준다. */
         public String paymentStatusName() {

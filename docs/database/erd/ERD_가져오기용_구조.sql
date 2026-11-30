@@ -234,6 +234,7 @@ CREATE TABLE [virtual_reservations] (
     [updated_at] DATETIME2(3) NOT NULL,
     [canceled_at] DATETIME2(3) NULL,
     [row_version] ROWVERSION NOT NULL,
+    [nights] INT NOT NULL,
     CONSTRAINT [PK_virtual_reservations] PRIMARY KEY ([reservation_id])
 );
 

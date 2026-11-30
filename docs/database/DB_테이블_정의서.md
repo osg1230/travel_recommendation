@@ -106,6 +106,14 @@
   - 예약 신청에는 일정 ID가 반드시 있어야 하고, 대상 장소가 그 일정 항목에 있어야 한다.
 - `users`: 로그인한 요청마다 로그인 ID로 회원 상태와 비밀번호 해시를 조회한다. 세션에는 해시 자체가 아니라 해시의 SHA-256 값만 둔다. 관리자가 상태를 바꿀 때는 회원 행을 잠근다(`findForUpdateById`).
 
+### 1.18 적용 메모: 숙소 연박 예약 (2026-12-01)
+
+- [021 SQL](sql/021_add_reservation_nights.sql)로 `virtual_reservations.nights INT NOT NULL DEFAULT 1 CHECK(1~30)`을 추가했다. 이유: 같은 숙소에 6박을 묵어도 예약이 1박씩 6건·결제 6번으로 나뉘어, 실제 숙박 예약처럼 입실일~퇴실일 예약 1건·결제 1건으로 잡기 위해서다(사용자 결정, 예약 1건 방식).
+- 의미: `stock_id`는 입실일의 객실 수량 행이고, 2박째부터는 같은 숙소(`place_id`)·같은 객실 종류(`room_type`)의 다음 날짜 수량 행을 함께 쓴다. 별도 연결 테이블은 두지 않았다(날짜·숙소·객실 종류로 행이 하나로 정해진다, U1). 관광시설(PERSON) 예약은 늘 1이다.
+- 처리: 신청·취소·변경은 숙박하는 모든 날짜의 행을 stock_id 순서로 한 트랜잭션에서 차감·복구하고, `reservation_logs`에는 날짜마다 한 행을 남긴다. 금액은 날짜별 `unit_price`의 합 × 객실 수다. 스냅샷의 `usageEndAt`은 퇴실일 시각이고 `nights`를 함께 둔다. 2박째부터는 저장한 일정에서 그 숙소에 묵는 날짜만 받는다.
+- 기존 데이터: 예약 행은 모두 1로 채워지고 다른 값은 바꾸지 않는다. 이 PC DB에는 2026-12-01 적용했다(기존 예약 2건, 모두 1).
+- 영향: 다른 PC의 DB에도 020 다음에 021을 적용해야 한다. 적용하지 않으면 예약 목록·상세·신청이 `nights` 컬럼 없음으로 실패한다(저장 일정 상세는 열린다). 다른 테이블·관계 변경은 없다.
+
 ### 1.8 적용 메모: 외부 장소 캐시
 
 - 기존 places의 source_provider=KAKAO, source_place_id와 복합 유일 키를 사용한다. 이름·주소·유형·지역·위경도·출처/지도 URL·verified_at·updated_at을 저장/갱신하며 새 컬럼·관계·SQL은 없다.
@@ -711,10 +719,11 @@ U1(place_id, usage_start_at, usage_end_at, room_type). CHECK usage_end_at > usag
 | updated_at | DATETIME2(3) | N | - | - | - | KST_NOW | - | 최종 수정 시각 |
 | canceled_at | DATETIME2(3) | Y | - | - | - | - | - | 가상 예약 취소 시각 |
 | row_version | ROWVERSION | N | - | - | - | - | - | - |
+| nights | INT | N | - | - | - | 1 | 1~30 | 숙박 일수(2026-12-01, SQL 021). stock_id(입실일)부터 이어지는 날짜의 같은 객실을 함께 점유한다. 관광시설은 1 |
 
 제약과 처리 규칙
 
-U1(request_key). 예약번호는 reservation_id를 사용한다. 사용자가 준 금액을 신뢰하지 않고 quantity × unit_price로 서버에서 산출한다.
+U1(request_key). 예약번호는 reservation_id를 사용한다. 사용자가 준 금액을 신뢰하지 않고 quantity × unit_price로 서버에서 산출한다. 연박이면 숙박하는 날짜별 unit_price의 합 × quantity다(1.18절).
 
 CHECK: CANCELED일 때만 canceled_at 존재. 날짜·시간은 stock_id와 스냅샷으로 보관한다. 변경 시 재고 참조·스냅샷·금액을 함께 갱신한다.
 
