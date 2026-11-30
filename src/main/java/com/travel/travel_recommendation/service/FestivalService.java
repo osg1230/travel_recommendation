@@ -68,7 +68,9 @@ public class FestivalService {
     public List<RegionalFestival> findFestivals(Province province) {
         LocalDate date = today.get();
         // 날짜가 바뀌면 끝난 축제가 빠지도록 키에 날짜를 넣는다.
-        return cache.get(province.code() + ":" + date, () -> spreadByCity(tourApi.searchFestivals(province.code(), date).stream()
+        // 관광공사는 '이 날짜 이후에 시작하는' 행사만 주므로, 오늘로 물으면 이미 시작해 진행 중인 축제가 빠진다(2026-12-01 수정).
+        // 62일 이상 행사는 어차피 빼므로 그만큼 앞에서부터 받아, 끝나지 않은 것만 남긴다.
+        return cache.get(province.code() + ":" + date, () -> spreadByCity(tourApi.searchFestivals(province.code(), date.minusDays(MAX_EVENT_DAYS)).stream()
             .filter(f -> !f.endDate().isBefore(date) && !f.startDate().isAfter(date.plusDays(LOOKAHEAD_DAYS)))
             .filter(f -> ChronoUnit.DAYS.between(f.startDate(), f.endDate()) < MAX_EVENT_DAYS)
             .sorted(Comparator.comparing(RegionalFestival::startDate).thenComparing(RegionalFestival::title))
@@ -110,7 +112,8 @@ public class FestivalService {
      * 관광공사 응답은 한 번에 100개까지라(TourApiClient.FESTIVAL_ROWS) 그보다 많은 행사가 있는 시·도는 일부가 빠질 수 있다.
      */
     public List<RegionalFestival> findFestivalsBetween(Province province, LocalDate from, LocalDate until) {
-        return requestCache.get(province.code() + ":" + from + ":" + until, () -> tourApi.searchFestivals(province.code(), from).stream()
+        // 여행 첫날에 이미 진행 중인 축제도 찾도록 62일 앞부터 받는다(findFestivals와 같은 이유, 2026-12-01).
+        return requestCache.get(province.code() + ":" + from + ":" + until, () -> tourApi.searchFestivals(province.code(), from.minusDays(MAX_EVENT_DAYS)).stream()
             .filter(f -> !f.endDate().isBefore(from) && !f.startDate().isAfter(until))
             .filter(f -> ChronoUnit.DAYS.between(f.startDate(), f.endDate()) < MAX_EVENT_DAYS)
             .sorted(Comparator.comparing(RegionalFestival::startDate).thenComparing(RegionalFestival::title))
