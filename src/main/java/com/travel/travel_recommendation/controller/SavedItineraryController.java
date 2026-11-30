@@ -80,6 +80,8 @@ public class SavedItineraryController {
         model.addAttribute("ratingSummaries",rating==null?java.util.Map.of():rating.summaries(ratedPlaceIds));
         // 이미 평가한 장소는 '평가하기' 대신 '내 평가 ★4 · 바꾸기'로 보여 준다.
         model.addAttribute("myRatingScores",rating==null?java.util.Map.of():rating.myScores(ratedPlaceIds,login(principal)));
+        // 새 평가는 다녀온(방문 시각이 지난) 장소만 받으므로, 아직 지나지 않은 항목에는 '이 장소 평가하기'를 두지 않는다(2026-12-01).
+        model.addAttribute("visitedPlaceIds",rating==null?java.util.Set.of():rating.visitedPlaceIds(login(principal)));
         // 관광지·숙소는 이 화면에서도 즐겨찾기에 넣거나 뺄 수 있게 등록 여부를 넘긴다(SFR-09, 음식점은 대상이 아니다).
         var favorite=favorites.getIfAvailable();
         model.addAttribute("registeredPlaceIds",favorite==null?java.util.Set.of():favorite.registeredPlaceIds(login(principal)));

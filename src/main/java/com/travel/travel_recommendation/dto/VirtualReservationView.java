@@ -93,6 +93,9 @@ public final class VirtualReservationView {
         }
     }
 
+    /** 관리자 회원 상세의 예약 수량 변경 이력 한 줄. usageDate는 그 이력이 바꾼 수량의 날짜(연박이면 날짜마다 한 줄)다. */
+    public record MemberLog(Long reservationId, String placeName, LocalDate usageDate, Log log) {}
+
     public record Detail(Summary summary, Long itineraryId, boolean paymentRequired, Stock stock,
                          List<Payment> payments, List<Log> logs, LocalDateTime canceledAt) {
         public boolean pending() { return "PENDING".equals(summary.status()); }
@@ -123,8 +126,8 @@ public final class VirtualReservationView {
         public String guide() {
             if (canceled()) return "취소된 예약이에요. 다시 이용하려면 저장한 일정에서 새로 예약해 주세요.";
             if (pending()) return started()
-                ? "이용 시작 시각이 지나 결제하거나 바꿀 수 없어요. 예약을 취소하면 잡아 둔 수량을 되돌려요."
-                : "수량이 잡혀 있어요. 결제하면 확정돼요. 결제 전에는 날짜·인원을 바꾸거나 취소할 수 있어요.";
+                ? "이용 시작 시각이 지나 결제하거나 바꿀 수 없어요. 필요 없으면 예약을 취소해 주세요."
+                : "결제하면 예약이 확정돼요. 결제 전에는 날짜·인원을 바꾸거나 취소할 수 있어요.";
             if (started()) return paymentRequired ? "이용 시작 시각이 지나 취소·환불할 수 없어요." : "이용 시작 시각이 지나 취소할 수 없어요.";
             return paymentRequired
                 ? "결제한 예약은 바꿀 수 없어요. 취소(환불) 후 다시 예약해 주세요."

@@ -39,6 +39,8 @@ class PlaceRatingControllerTests {
             new PlaceRatingView.Recent("김**",5,List.of("경치가 좋아요"),"노을이 <b>예뻐요</b>",LocalDateTime.of(2026,10,28,20,40))));
         // 검색어는 앞뒤 공백을 지운 뒤 서비스에 넘기고 입력칸에 다시 채운다.
         when(ratings.browse("경포")).thenReturn(List.of(new PlaceRatingView.RatedPlace(place,summary)));
+        // '이 장소 평가하기'는 다녀온 장소에만 붙는다.
+        when(ratings.visitedPlaceIds("member")).thenReturn(java.util.Set.of(10L));
         mvc.perform(get("/my/ratings/browse").param("q"," 경포 ").with(user("member"))).andExpect(status().isOk())
             .andExpect(header().string("Cache-Control","no-store"))
             .andExpect(content().string(containsString("경포대")))
@@ -60,6 +62,7 @@ class PlaceRatingControllerTests {
     @Test void browseKeepsSearchWordInReturnAddress() throws Exception {
         var place=new PlaceRatingView.PlaceInfo(10L,"경포대","ATTRACTION","관광지","강릉","https://map",null,true);
         when(ratings.browse("경포")).thenReturn(List.of(new PlaceRatingView.RatedPlace(place,new PlaceRatingView.Summary(5.0,1,List.of(),List.of()))));
+        when(ratings.visitedPlaceIds("member")).thenReturn(java.util.Set.of(10L));
         // 검색어는 퍼센트 인코딩된 채로 returnTo 안에 들어간다(링크 값으로 한 번 더 인코딩된다).
         mvc.perform(get("/my/ratings/browse").param("q","경포").with(user("member"))).andExpect(status().isOk())
             .andExpect(content().string(containsString("returnTo=/my/ratings/browse?q%3D%25EA%25B2%25BD%25ED%258F%25AC")));

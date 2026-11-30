@@ -57,6 +57,12 @@ class WithdrawalIntegrationTests {
 
     @Test void withdrawalAnonymizesAccountAndDeletesPersonalRecords() {
         favorites.add(placeOf("ATTRACTION"),member.getLoginId());
+        // 평가는 다녀온 일정의 장소만 받으므로 지난 여행 일정을 먼저 넣는다(2026-12-01).
+        long trip=jdbc.queryForObject("""
+            INSERT INTO dbo.itineraries(user_id,destination_place_id,title,start_date,end_date,transportation,conditions_snapshot_json)
+            OUTPUT INSERTED.itinerary_id VALUES (?,?,N'지난 여행','2026-01-10','2026-01-10','CAR','{}')""",Long.class,member.getId(),placeOf("DESTINATION"));
+        jdbc.update("INSERT INTO dbo.itinerary_items(itinerary_id,day_no,sequence_no,item_type,place_id,start_at,end_at,activity) VALUES (?,1,1,'VISIT',?,'2026-01-10 10:00','2026-01-10 11:00',N'관광')",
+            trip,placeOf("ATTRACTION"));
         ratings.save(placeOf("ATTRACTION"),member.getLoginId(),5,List.of(),null);
         recommendations.create(new ConfirmedTravelConditions("TEXT","개인 여행 이야기","강릉",null,null,2,null,2,true,false,List.of(),""),member.getLoginId(),null);
         clear();

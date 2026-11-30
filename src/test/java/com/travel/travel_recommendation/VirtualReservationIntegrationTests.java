@@ -649,12 +649,21 @@ class VirtualReservationIntegrationTests {
             .andExpect(flash().attribute("savedMessage","이미 취소된 예약이에요(결제 없음). 다시 처리하지 않았어요."));
         mvc.perform(get("/my/reservations/"+id).with(user(owner.getLoginId())))
             .andExpect(status().isOk())
-            .andExpect(content().string(containsString("결제 대기 → 취소됨")))
+            // 수량 변경 이력은 회원 화면에 보이지 않는다(관리자 회원 상세에서만 본다).
+            .andExpect(content().string(not(containsString("수량 변경 이력"))))
             .andExpect(content().string(not(containsString("PENDING"))))
             .andExpect(content().string(containsString("결제 없음")))
             .andExpect(content().string(containsString("최근 변경 시각")))
             .andExpect(content().string(containsString("취소 시각")))
             .andExpect(content().string(containsString("취소된 예약이에요. 다시 이용하려면")));
+        // 수량 변경 이력은 관리자 회원 상세에서 본다(2026-12-01).
+        var admin=member();
+        jdbc.update("UPDATE dbo.users SET role='ADMIN' WHERE user_id=?",admin.getId());
+        mvc.perform(get("/admin/members/"+owner.getId()).with(user(admin.getLoginId()).roles("ADMIN")))
+            .andExpect(status().isOk())
+            .andExpect(content().string(containsString("예약 수량 변경 이력")))
+            .andExpect(content().string(containsString("결제 대기 → 취소됨")))
+            .andExpect(content().string(containsString("회원 취소")));
     }
 
     @Test void afterTheStartTimeOnlyUnpaidReservationsCanBeCanceled() throws Exception {

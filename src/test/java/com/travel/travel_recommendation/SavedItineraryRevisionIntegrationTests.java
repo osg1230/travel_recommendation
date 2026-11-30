@@ -232,7 +232,8 @@ class SavedItineraryRevisionIntegrationTests {
         mvc.perform(get("/my/itineraries/"+itineraryId).with(user(owner.getLoginId())))
             .andExpect(status().isOk()).andExpect(content().string(containsString("수정안 만들러 가기")))
             .andExpect(content().string(containsString("바꿀 수 없는 것")))
-            .andExpect(content().string(containsString("이 장소 평가하기")));
+            // 7일 뒤 여행이라 아직 다녀온 장소가 없어 '이 장소 평가하기'를 붙이지 않는다(2026-12-01).
+            .andExpect(content().string(not(containsString("이 장소 평가하기"))));
         var revised=revision(original,LocalTime.of(10,0));
         mvc.perform(get("/travel/recommendations/itineraries/"+revised).with(user(owner.getLoginId())))
             .andExpect(status().isOk()).andExpect(content().string(containsString("에 적용하기")))

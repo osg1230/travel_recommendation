@@ -25,7 +25,12 @@ public final class PlaceRatingView {
     public record PlaceInfo(Long placeId, String name, String type, String typeName, String address,
                             String mapUrl, String sourceUrl, boolean active) {}
     /** 평가 입력 화면. mine이 없으면 새 평가, 있으면 갱신이다. droppedTags는 내 평가에 있지만 지금은 사용 중지돼 다시 저장하면 빠지는 태그 이름이다. */
-    public record Form(PlaceInfo place, Mine mine, List<Tag> tags, Summary summary, List<String> droppedTags) {}
+    /** canRate: 새로 평가하거나 고칠 수 있는지. 다녀온 일정에 있는 장소이거나 이미 평가한 장소면 true다(2026-12-01). */
+    public record Form(PlaceInfo place, Mine mine, List<Tag> tags, Summary summary, List<String> droppedTags, boolean canRate) {
+        public Form(PlaceInfo place, Mine mine, List<Tag> tags, Summary summary, List<String> droppedTags) {
+            this(place, mine, tags, summary, droppedTags, true);
+        }
+    }
     public record Mine(int score, List<Long> tagIds, String comment, LocalDateTime updatedAt) {}
     /**
      * 평가 입력칸에 채울 값. 저장에 실패해 돌아왔으면 방금 적은 값, 아니면 내 기존 평가 값이다.

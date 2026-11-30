@@ -45,7 +45,12 @@
             <p class="notice">이 장소는 지금 확인되지 않아 평가를 새로 남기거나 바꿀 수 없어요. 아래 '내 평가 삭제'로 내 평가를 지울 수 있어요.</p>
             <div class="form-actions"><a class="button button-quiet" th:href="${returnTo != null ? returnTo : '/my/ratings'}">돌아가기</a></div>
         </th:block>
-        <th:block th:if="${form.place.active}">
+        <!--/* 새 평가는 다녀온 일정에 있는 장소만 받는다. 아직 다녀오지 않았으면 다른 회원 평가 요약만 보여 준다. */-->
+        <th:block th:if="${form.place.active and !form.canRate}">
+            <p class="notice">다녀온 일정에 있는 장소만 평가할 수 있어요. 여행을 다녀온 뒤 저장한 일정에서 평가해 주세요.</p>
+            <div class="form-actions"><a class="button button-quiet" th:href="${returnTo != null ? returnTo : '/my/ratings'}">돌아가기</a></div>
+        </th:block>
+        <th:block th:if="${form.place.active and form.canRate}">
         <p class="notice" th:if="${form.mine != null}" th:text="${'이미 평가한 장소예요. 저장하면 이전 평가(' + form.mine.score + '점)를 새 선택으로 바꿔요.'}"></p>
         <fieldset class="star-input">
             <legend>1. 별점 (필수)</legend>

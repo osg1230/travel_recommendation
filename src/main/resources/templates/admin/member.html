@@ -57,6 +57,25 @@
         </tr>
         </tbody>
     </table>
+
+    <!--/* 예약 수량 변경 이력(신청·변경·취소마다 날짜별로 남는 기록). 회원 화면에는 없고 관리자만 본다. */-->
+    <h2>예약 수량 변경 이력</h2>
+    <p role="status" th:if="${reservationLogs.isEmpty()}">예약 기록이 없어요.</p>
+    <table th:unless="${reservationLogs.isEmpty()}">
+        <caption>최근 50건</caption>
+        <thead><tr><th scope="col">시각</th><th scope="col">예약번호</th><th scope="col">장소 · 이용일</th>
+            <th scope="col">내용</th><th scope="col">남은 수량</th><th scope="col">상태</th></tr></thead>
+        <tbody>
+        <tr th:each="m : ${reservationLogs}">
+            <td data-label="시각" th:text="${@timeText.seconds(m.log.createdAt)}"></td>
+            <td data-label="예약번호" th:text="${m.reservationId}"></td>
+            <td data-label="장소 · 이용일" th:text="${m.placeName + ' · ' + m.usageDate}"></td>
+            <td data-label="내용" th:text="${m.log.reasonText()}"></td>
+            <td data-label="남은 수량" th:text="${m.log.beforeQuantity + ' → ' + m.log.afterQuantity + ' (' + (m.log.delta > 0 ? '+' : '') + m.log.delta + ')'}"></td>
+            <td data-label="상태" th:text="${m.log.statusText()}"></td>
+        </tr>
+        </tbody>
+    </table>
 </main>
 </body>
 </html>

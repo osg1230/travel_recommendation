@@ -41,6 +41,8 @@ class SavedItineraryControllerTests {
         when(service.detail(7L,"member")).thenReturn(new SavedItinerary.Detail(summary,"자동차",
             List.of(new SavedItinerary.Day(1,LocalDate.of(2026,10,1),List.of(visit,meal,stay)))));
         when(ratings.myScores(any(),eq("member"))).thenReturn(Map.of(10L,4));
+        // 다녀온 장소(식당)에만 '이 장소 평가하기'를 붙인다.
+        when(ratings.visitedPlaceIds("member")).thenReturn(Set.of(20L));
         when(favorites.registeredPlaceIds("member")).thenReturn(Set.of(30L));
         mvc.perform(get("/my/itineraries/7").with(user("member"))
                 .flashAttr("favoriteMessage","즐겨찾기에 추가했어요.").flashAttr("favoriteAnchor","stop-1-2"))
