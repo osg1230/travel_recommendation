@@ -61,15 +61,47 @@ public class FestivalService {
 
     public LocalDate today() { return today.get(); }
 
-    /** 시·도의 진행 중이거나 곧 열리는 축제를 시작일 순으로 최대 15개 돌려준다. 조회 실패는 RecommendationException으로 전달한다. */
+    /**
+     * 시·도의 진행 중이거나 곧 열리는 축제를 최대 15개 돌려준다. 조회 실패는 RecommendationException으로 전달한다.
+     * 시작일 순으로만 자르면 축제가 많은 한 시·군(예: 수원)이 목록을 차지해, 시·군을 돌아가며 하나씩 고른다(2026-12-01).
+     */
     public List<RegionalFestival> findFestivals(Province province) {
         LocalDate date = today.get();
         // 날짜가 바뀌면 끝난 축제가 빠지도록 키에 날짜를 넣는다.
-        return cache.get(province.code() + ":" + date, () -> tourApi.searchFestivals(province.code(), date).stream()
+        return cache.get(province.code() + ":" + date, () -> spreadByCity(tourApi.searchFestivals(province.code(), date).stream()
             .filter(f -> !f.endDate().isBefore(date) && !f.startDate().isAfter(date.plusDays(LOOKAHEAD_DAYS)))
             .filter(f -> ChronoUnit.DAYS.between(f.startDate(), f.endDate()) < MAX_EVENT_DAYS)
             .sorted(Comparator.comparing(RegionalFestival::startDate).thenComparing(RegionalFestival::title))
-            .limit(MAX_FESTIVALS).toList());
+            .toList()));
+    }
+
+    /**
+     * 시작일 순 목록을 시·군(주소의 두 번째 낱말, 예: '경기도 수원시 …' → 수원시)별로 나눈 뒤,
+     * 시·군마다 가장 이른 축제부터 한 바퀴씩 돌며 하나씩 꺼내 최대 15개를 만든다.
+     * 그래서 첫 쪽(6개)에 여러 시·군이 섞이고, 한 시·군의 축제는 다른 시·군을 한 번씩 보여 준 뒤에 이어진다.
+     */
+    static List<RegionalFestival> spreadByCity(List<RegionalFestival> byStart) {
+        var byCity = new java.util.LinkedHashMap<String, java.util.ArrayDeque<RegionalFestival>>();
+        for (var festival : byStart) byCity.computeIfAbsent(city(festival.address()), k -> new java.util.ArrayDeque<>()).add(festival);
+        var picked = new java.util.ArrayList<RegionalFestival>();
+        while (picked.size() < MAX_FESTIVALS && !byCity.isEmpty()) {
+            // 한 바퀴: 남은 시·군을 다음 축제의 시작일 순으로 돌며 하나씩 꺼낸다.
+            var round = byCity.entrySet().stream()
+                .sorted(Comparator.comparing((java.util.Map.Entry<String, java.util.ArrayDeque<RegionalFestival>> e) -> e.getValue().peek().startDate()))
+                .map(java.util.Map.Entry::getKey).toList();
+            for (String key : round) {
+                if (picked.size() == MAX_FESTIVALS) break;
+                var queue = byCity.get(key);
+                picked.add(queue.poll());
+                if (queue.isEmpty()) byCity.remove(key);
+            }
+        }
+        return List.copyOf(picked);
+    }
+
+    private static String city(String address) {
+        var words = address == null ? new String[0] : address.strip().split("\\s+");
+        return words.length > 1 ? words[1] : "";
     }
 
     /**
