@@ -346,6 +346,33 @@ public class ItineraryGenerator {
                 usedRestaurants.clear(); usedRestaurants.addAll(restaurantsBefore);
                 day--; continue;
             }
+            // 관광지를 더한 수정안에서 그날을 다시 골랐는데 그날 가기로 한 곳이 두 곳 이상 빠졌거나 더한 곳이 들어가지 못했으면,
+            // 기존 관광지를 한 곳만 뺀 순서들(정해 둔 순서 그대로, 그리고 더한 곳을 맨 뒤로 옮긴 순서)을 넣어 보고, 들어가는 순서가 있으면 그것을 쓴다(2026-11-30).
+            // 다시 고를 때는 중심 장소 다음에 더한 곳부터 넣는데, 더한 곳이 멀면 다녀오느라 시간이 모자라 기존 관광지가 여러 곳 빠졌다
+            // (부산 2일차에 태종대유원지를 더하자 부산박물관·송도해상케이블카가 함께 빠지고 일정은 16:27에 끝났다).
+            if(keepsDay && !keptOrder && addOnly(input.revision())) {
+                long leftOut=keptVisits.stream().filter(p->!placed.contains(p)).count();
+                boolean addedLeftOut=keptVisits.stream().anyMatch(p->mustVisit.contains(p.placeId()) && !placed.contains(p));
+                if(leftOut>=2 || addedLeftOut) {
+                    for(var order:oneLessOrders(keptVisits,input.revision().added(),mustVisit,chosenCenters,locations)) {
+                        boolean mapWasDown=routes.mapDown;
+                        var other=new DayBuilder(input,locations,routes,deadline,previous,day,new HashSet<>(restaurantsBefore),foods);
+                        if(day==1 && input.home()!=null) other.homeDeparture();
+                        // 길찾기가 도중에 안 돼 직선거리 추정이 섞인 순서는 쓰지 않는다(위의 다시 고른 결과를 그대로 둔다).
+                        if(!placeInOrder(other,order,stay,dinnerDay,p->visitNote(input,p,null,centers.contains(p),chosenCenters.contains(p),null))
+                                || routes.mapDown!=mapWasDown) continue;
+                        // 그날 시작 때의 값으로 되돌린 뒤 이 순서를 그날 일정으로 삼는다. 뺀 한 곳은 남은 관광지에 그대로 있어 '넣지 않은 곳'으로 적힌다.
+                        builder=other; usedRestaurants.clear(); usedRestaurants.addAll(other.usedRestaurants);
+                        remaining.clear(); remaining.addAll(remainingBefore); remaining.removeAll(order);
+                        reserve.clear(); reserve.addAll(reserveBefore);
+                        unreachable.clear(); unreachable.addAll(unreachableBefore); routeError=routeErrorBefore;
+                        placed.clear(); placed.addAll(order);
+                        visits=order.size(); last=order.getLast(); lastKind=TripConstraints.kind(last);
+                        keptOrder=true;
+                        break;
+                    }
+                }
+            }
             // 갈 수 있는 관광지가 남지 않아 하루를 비워 두게 되면 일정을 만들지 않는다.
             if(visits==0) throw routeError!=null?routeError:closedError!=null?closedError:failure("INSUFFICIENT_PLACES",day+"일차에 넣을 관광지가 부족해요. 여행 기간을 줄이거나 장소 목록에서 후보를 더 찾아 주세요.");
             // 그날 넣을 관광지를 정한 뒤, 같은 곳들을 더 짧게 도는 순서가 있으면 그 순서로 다시 넣어 본다(2026-10-31).
@@ -602,6 +629,34 @@ public class ItineraryGenerator {
         var kept=keptDay(input,day);
         if(kept==null) return List.of();
         return kept.visits().stream().flatMap(id->remaining.stream().filter(p->p.placeId().equals(id))).toList();
+    }
+
+    /**
+     * 그날 가기로 한 순서(order)에서 기존 관광지를 한 곳만 뺀 순서들. 새로 더한 곳과 꼭 가야 하는 곳(mustVisit)은 빼지 않는다.
+     * 먼저 넣어 볼 순서가 앞에 온다: 중심 장소가 아닌 곳을 먼저 빼 보고, 그 안에서는 더한 곳에서 직선거리로 가장 먼 곳을 먼저 빼 본다
+     * (더한 곳과 함께 돌기 가장 어려운 곳이다).
+     * 뺄 곳마다 순서를 둘 만든다: 정해 둔 순서 그대로, 그리고 더한 곳을 그날 맨 뒤로 옮긴 순서. 더한 곳은 직선거리로 덜 돌아가는 자리에
+     * 끼워 두었는데, 실제 길로는 다녀오는 데 오래 걸리는 곳(부산 태종대유원지, 대중교통 65분)이면 중간에 들렀다가 뒤의 곳에 갈 시간이 없다.
+     */
+    static List<List<PlaceCandidate>> oneLessOrders(List<PlaceCandidate> order,List<PlaceRef> added,Set<Long> mustVisit,
+                                                    List<PlaceCandidate> centers,Map<Long,KakaoMapClient.Location> locations) {
+        Set<Long> addedIds=new HashSet<>(); added.forEach(p->addedIds.add(p.placeId()));
+        var addedPlaces=order.stream().filter(p->addedIds.contains(p.placeId())).toList();
+        // 더한 곳(여러 곳이면 가장 가까운 곳)까지의 직선거리.
+        java.util.function.ToDoubleFunction<PlaceCandidate> fromAdded=p->addedPlaces.stream()
+            .mapToDouble(a->kilometers(locations.get(a.placeId()),locations.get(p.placeId()))).min().orElse(0);
+        var droppable=order.stream().filter(p->!mustVisit.contains(p.placeId()))
+            .sorted(Comparator.<PlaceCandidate>comparingInt(p->centers.contains(p)?1:0)
+                .thenComparing(Comparator.comparingDouble(fromAdded).reversed())).toList();
+        var orders=new ArrayList<List<PlaceCandidate>>();
+        for(var drop:droppable) {
+            var asIs=order.stream().filter(p->!p.equals(drop)).toList();
+            orders.add(asIs);
+            var addedLast=new ArrayList<>(asIs.stream().filter(p->!addedIds.contains(p.placeId())).toList());
+            asIs.stream().filter(p->addedIds.contains(p.placeId())).forEach(addedLast::add);
+            if(!addedLast.equals(asIs)) orders.add(addedLast);
+        }
+        return orders;
     }
 
     /**

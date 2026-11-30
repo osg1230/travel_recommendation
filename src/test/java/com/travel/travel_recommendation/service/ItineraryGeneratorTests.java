@@ -1359,4 +1359,33 @@ class ItineraryGeneratorTests {
         assertThat(days.get(1)).containsExactly(30L,31L);
         assertThat(result.skipped()).extracting(PlaceRef::placeId).containsExactly(2L);
     }
+    // 더한 곳(50)까지 오가는 길이 길어 네 곳이 다 들어가지 않을 때, 그날의 기존 관광지는 한 곳만 뺀다(2026-11-30).
+    // 예전에는 그날을 처음부터 다시 골라 중심 장소(30) 다음에 더한 곳부터 넣었고, 먼 곳을 다녀오느라 시간이 모자라
+    // 기존 관광지 두 곳이 빠졌다(부산 2일차에 태종대유원지를 더하자 부산박물관·송도해상케이블카가 함께 빠짐).
+    @Test void addedPlaceThatIsFarLeavesOutOnlyOneExistingPlace() {
+        // 장소 50을 잇는 구간만 60분이 걸린다(다른 구간은 10분).
+        when(maps.travelTime(any(),any(),any())).thenAnswer(invocation->{
+            KakaoMapClient.Location a=invocation.getArgument(0), b=invocation.getArgument(1);
+            boolean touches50=Math.abs(a.longitude()-128.850)<0.0001 || Math.abs(b.longitude()-128.850)<0.0001;
+            return new KakaoMapClient.TravelTime(invocation.getArgument(2),touches50?3600:601,3000,Instant.now());
+        });
+        var conditions=new ConfirmedTravelConditions("KEYWORD","","강릉",LocalDate.of(2026,10,1),LocalDate.of(2026,10,2),2,null,2,true,false,List.of(),"");
+        // 1일차 1·2, 2일차 30·31·33(중심 장소 30)인 일정의 2일차에 50을 더했다. 50은 직선거리로 덜 돌아가는 자리(31과 33 사이)에 끼워져 있다.
+        var pool=new PlaceCandidateView(UUID.randomUUID(),new DestinationCandidate(99L,"강릉","강원","소개","https://www.gn.go.kr/",LocalDateTime.of(2026,9,1,0,0)),2,true,
+            List.of(place(1),place(2),place(30),place(31),place(33),place(50)),List.of(place(4)),List.of(place(3)));
+        var kept=List.of(new PlaceRef(1L,"장소1"),new PlaceRef(2L,"장소2"),new PlaceRef(30L,"장소30"),new PlaceRef(31L,"장소31"),new PlaceRef(33L,"장소33"));
+        var revision=new Revision(UUID.randomUUID(),kept,List.of(),List.of(new PlaceRef(50L,"장소50")),"AI_REQUEST",Instant.now(),
+            "장소50도 넣어 줘","장소50을 더했어요.",List.of(),List.of(),
+            List.of(new KeptDay(List.of(1L,2L),List.of(),null),new KeptDay(List.of(30L,31L,50L,33L),List.of(),null)));
+        var input=new Input(pool.jobId(),pool,conditions,LocalTime.of(9,0),LocalTime.of(17,0),KakaoMapClient.Transport.CAR,90,revision,
+            new Constraints(List.of(),null,false,null,List.of(),null,List.of(1L,30L)));
+        var result=generator.generate(input);
+        var days=visitsByDay(result);
+        assertThat(days.get(0)).containsExactly(1L,2L);
+        // 더한 곳에서 가장 먼 기존 관광지(31) 한 곳만 뺀다. 중심 장소(30)는 남긴다.
+        // 순서 그대로(30 → 50 → 33)는 50을 다녀오느라 33이 들어가지 않아, 더한 곳을 맨 뒤로 옮긴 순서(30 → 33 → 50)를 쓴다.
+        assertThat(days.get(1)).containsExactly(30L,33L,50L);
+        assertThat(result.skipped()).extracting(PlaceRef::placeId).containsExactly(31L);
+        generator.validate(input,result);
+    }
 }
