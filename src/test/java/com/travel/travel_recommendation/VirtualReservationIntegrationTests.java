@@ -487,8 +487,16 @@ class VirtualReservationIntegrationTests {
             jdbc.update("""
                 INSERT INTO dbo.itinerary_items(itinerary_id, day_no, sequence_no, item_type, place_id, start_at, end_at, activity)
                 VALUES (?,?,1,'STAY',?,?,?,N'숙박')""",itinerary,day+1,lodging,date.plusDays(day).atTime(17,0),date.plusDays(day).atTime(18,0));
+        // 첫날 입장권 시설이 있어도(목록에서 두 숙박 사이에 끼어도) 숙박은 하나로 묶인다(2026-12-01 버그).
+        long aquarium=attraction("연박 아쿠아리움","여행 > 관광,명소 > 아쿠아리움");
+        jdbc.update("""
+            INSERT INTO dbo.itinerary_items(itinerary_id, day_no, sequence_no, item_type, place_id, start_at, end_at, activity)
+            VALUES (?,1,2,'VISIT',?,?,?,N'관광')""",itinerary,aquarium,date.atTime(10,0),date.atTime(12,0));
         var bookable=service.bookable(itinerary,owner.getLoginId(),Map.of(lodging,100_000));
-        stockIds.addAll(jdbc.queryForList("SELECT stock_id FROM dbo.reservation_stock WHERE place_id=?",Long.class,lodging));
+        stockIds.addAll(jdbc.queryForList("SELECT stock_id FROM dbo.reservation_stock WHERE place_id IN (?,?)",Long.class,lodging,aquarium));
+        assertThat(bookable).hasSize(2);
+        assertThat(bookable).filteredOn(b->!b.stock().room()).singleElement().satisfies(b->assertThat(b.dayNo()).isEqualTo(1));
+        bookable=bookable.stream().filter(b->b.stock().room()).toList();
         // 3박(퇴실일 제외)을 한 줄로 묶는다.
         assertThat(bookable).singleElement().satisfies(b->{
             assertThat(b.dayNo()).isEqualTo(1);
@@ -520,7 +528,7 @@ class VirtualReservationIntegrationTests {
         String doubles="SELECT remaining_quantity FROM dbo.reservation_stock WHERE place_id=? AND room_type='STANDARD_DOUBLE' ORDER BY usage_start_at";
         assertThat(jdbc.queryForList(doubles,Integer.class,lodging)).containsExactly(2,2,2);
         // 일정에서는 묵는 날 어디서든 같은 예약으로 이어진다. 둘째 날로 신청 화면을 열어도 '이미 예약 있음'을 안다.
-        assertThat(service.bookable(itinerary,owner.getLoginId()).getFirst().activeReservationId()).isEqualTo(id);
+        assertThat(service.bookable(itinerary,owner.getLoginId()).stream().filter(b->b.stock().room()).findFirst().orElseThrow().activeReservationId()).isEqualTo(id);
         assertThat(service.activeReservationOn(owner.getLoginId(),lodging,date.plusDays(2))).contains(id);
 
         service.cancel(owner.getLoginId(),id);

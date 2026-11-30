@@ -136,15 +136,15 @@ public class VirtualReservationService {
         for(var r:rows) {
             var stock=stock((Long)r[2]).orElseThrow();
             // 같은 숙소에 이어서 묵는 날은 하나로 묶어 '12.17~12.23 · 6박'처럼 한 번에 예약하게 한다(2026-12-01).
-            if(!grouped.isEmpty()) {
-                var last=grouped.getLast();
-                if(stock.room() && last.stock().room() && last.stock().placeId().equals(stock.placeId())
-                        && Objects.equals(last.stock().roomType(),stock.roomType())
-                        && last.lastNight().plusDays(1).equals(stock.usageStart().toLocalDate())) {
-                    grouped.set(grouped.size()-1,last.withNights(last.nights()+1));
-                    continue;
-                }
+            // 목록은 일차 순서라 두 숙박 사이에 그날 관광시설 예약이 끼어 있을 수 있어, 바로 앞 줄이 아니라 앞의 모든 줄에서 찾는다(2026-12-01 수정).
+            int joinAt=-1;
+            for(int i=grouped.size()-1;i>=0 && stock.room();i--) {
+                var earlier=grouped.get(i);
+                if(earlier.stock().room() && earlier.stock().placeId().equals(stock.placeId())
+                        && Objects.equals(earlier.stock().roomType(),stock.roomType())
+                        && earlier.lastNight().plusDays(1).equals(stock.usageStart().toLocalDate())) { joinAt=i; break; }
             }
+            if(joinAt>=0) { grouped.set(joinAt,grouped.get(joinAt).withNights(grouped.get(joinAt).nights()+1)); continue; }
             grouped.add(new Bookable((Integer)r[0],(Long)r[3],"STAY".equals(r[1])?"숙박":"관광",stock,null,1));
         }
         var result=new ArrayList<Bookable>();
