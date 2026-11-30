@@ -170,8 +170,8 @@ public class VirtualReservationController {
         var service=service();
         var outcome=service.cancel(principal.getName(),id);
         String message=switch(outcome) {
-            case REFUNDED -> "예약을 취소하고 결제를 환불 처리했어요. 잡아 둔 수량도 되돌렸어요.";
-            case CANCELED -> "예약을 취소했어요. 잡아 둔 수량을 되돌렸어요.";
+            case REFUNDED -> "예약을 취소하고 결제를 환불 처리했어요.";
+            case CANCELED -> "예약을 취소했어요.";
             // 연속 클릭·다른 탭: 다시 처리하지 않고 지금 결제 상태(환불 완료·결제 없음)를 함께 알려 준다.
             case ALREADY_CANCELED -> "이미 취소된 예약이에요("+service.detail(id,principal.getName()).summary().paymentStatusName()
                 +"). 다시 처리하지 않았어요.";

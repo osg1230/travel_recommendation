@@ -35,12 +35,14 @@ public class PlaceRatingController {
 
     /** 다른 회원이 남긴 평가를 장소별로 모아 보는 화면. 장소 이름 일부(q)로 좁힐 수 있다. */
     @GetMapping("/browse")
-    String browse(@RequestParam(required=false) String q, HttpServletResponse response, Model model) {
+    String browse(@RequestParam(required=false) String q, java.security.Principal principal, HttpServletResponse response, Model model) {
         response.setHeader("Cache-Control","no-store");
         String keyword=q==null?"":q.strip();
         if(keyword.length()>50) throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"검색어는 50자까지 적을 수 있어요.");
         model.addAttribute("keyword",keyword);
         model.addAttribute("places",service().browse(keyword));
+        // '이 장소 평가하기'는 내가 다녀온 일정에 있는 장소에만 붙인다.
+        model.addAttribute("visitedPlaceIds",service().visitedPlaceIds(principal==null?null:principal.getName()));
         model.addAttribute("browseLimit",PlaceRatingService.BROWSE_LIMIT);
         return "my/ratings-browse";
     }

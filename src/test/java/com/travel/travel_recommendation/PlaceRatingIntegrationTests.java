@@ -42,8 +42,8 @@ class PlaceRatingIntegrationTests {
     private long attraction, restaurant, destination;
 
     @BeforeEach void setup() {
-        owner=member();
         attraction=placeOf("ATTRACTION"); restaurant=placeOf("RESTAURANT"); destination=placeOf("DESTINATION");
+        owner=member();
     }
     // 개발 DB의 장소를 쓰면 시연 중 남긴 평가와 섞이므로 테스트 장소를 새로 넣는다(롤백됨).
     private long placeOf(String type) {
@@ -53,9 +53,45 @@ class PlaceRatingIntegrationTests {
             VALUES(?,'SYSTEM',?,N'평가 테스트 장소',N'강원특별자치도 강릉시',N'강원특별자치도 강릉시 경포로 1',N'테스트',N'테스트 장소',N'https://www.gn.go.kr/',DATEADD(day,-1,SYSDATETIME()))""",
             Long.class,type,"TEST_RATING_"+UUID.randomUUID().toString().substring(0,8));
     }
+    /** 테스트 관광지·음식점에 다녀온(지난) 일정이 있는 회원. 평가는 다녀온 장소만 받는다(2026-12-01). */
     private User member() {
+        var user=traveler();
+        long trip=jdbc.queryForObject("""
+            INSERT INTO dbo.itineraries(user_id,destination_place_id,title,start_date,end_date,transportation,conditions_snapshot_json)
+            OUTPUT INSERTED.itinerary_id VALUES (?,?,N'평가 테스트 여행','2026-01-10','2026-01-10','CAR','{}')""",Long.class,user.getId(),destination);
+        jdbc.update("""
+            INSERT INTO dbo.itinerary_items(itinerary_id,day_no,sequence_no,item_type,place_id,start_at,end_at,activity)
+            VALUES (?,1,1,'VISIT',?,'2026-01-10 10:00','2026-01-10 11:00',N'관광'),(?,1,2,'MEAL',?,'2026-01-10 12:00','2026-01-10 13:00',N'식사')""",
+            trip,attraction,trip,restaurant);
+        return user;
+    }
+    /** 아직 다녀온 일정이 없는 회원. */
+    private User traveler() {
         String suffix=UUID.randomUUID().toString().replace("-","");
         return users.saveAndFlush(new User("test_"+suffix,encoder.encode("Travel123!"),"여행_"+suffix));
+    }
+
+    // 2026-12-01: 다녀온 일정(지난 날짜)에 있는 장소만 새로 평가할 수 있다. 아직 가지 않은 일정의 장소도 안 된다.
+    @Test void onlyPlacesFromPastTripsCanBeRated() throws Exception {
+        var newcomer=traveler();
+        assertThatThrownBy(()->ratings.save(attraction,newcomer.getLoginId(),5,List.of(),null))
+            .isInstanceOf(ResponseStatusException.class).hasMessageContaining("다녀온 일정에 있는 장소만");
+        assertThat(ratings.form(attraction,newcomer.getLoginId()).canRate()).isFalse();
+        mvc.perform(get("/my/ratings/"+attraction).with(user(newcomer.getLoginId())))
+            .andExpect(status().isOk()).andExpect(content().string(containsString("다녀온 일정에 있는 장소만 평가할 수 있어요")));
+        // 다가오는 여행의 장소도 아직 평가할 수 없다.
+        long upcoming=jdbc.queryForObject("""
+            INSERT INTO dbo.itineraries(user_id,destination_place_id,title,start_date,end_date,transportation,conditions_snapshot_json)
+            OUTPUT INSERTED.itinerary_id VALUES (?,?,N'다가오는 여행',DATEADD(day,10,CAST(SYSDATETIME() AS date)),DATEADD(day,10,CAST(SYSDATETIME() AS date)),'CAR','{}')""",
+            Long.class,newcomer.getId(),destination);
+        jdbc.update("""
+            INSERT INTO dbo.itinerary_items(itinerary_id,day_no,sequence_no,item_type,place_id,start_at,end_at,activity)
+            VALUES (?,1,1,'VISIT',?,DATEADD(day,10,SYSDATETIME()),DATEADD(hour,1,DATEADD(day,10,SYSDATETIME())),N'관광')""",upcoming,attraction);
+        assertThat(ratings.visitedPlaceIds(newcomer.getLoginId())).doesNotContain(attraction);
+        assertThatThrownBy(()->ratings.save(attraction,newcomer.getLoginId(),5,List.of(),null)).isInstanceOf(ResponseStatusException.class);
+        // 다녀온 회원은 평가할 수 있다.
+        assertThat(ratings.visitedPlaceIds(owner.getLoginId())).contains(attraction,restaurant);
+        assertThat(ratings.save(attraction,owner.getLoginId(),4,List.of(),null)).isTrue();
     }
     private Long tag(String code) { return tags.findAll().stream().filter(t->t.getCode().equals(code)).findFirst().orElseThrow().getId(); }
     private void clear() { em.flush(); em.clear(); }

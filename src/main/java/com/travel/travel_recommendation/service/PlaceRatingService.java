@@ -36,7 +36,16 @@ public class PlaceRatingService {
     private final RatingTagRepository tags;
     private final PlaceRepository places;
     private final UserRepository users;
+    private final ItineraryItemRepository itineraryItems;
 
+    /**
+     * 평가할 수 있는 장소: 내 저장 일정 중 이미 지난(방문 시각이 지난) 관광·식사·숙박 항목의 장소(2026-12-01 사용자 결정).
+     * 다녀오지 않은 사람의 별점이 평균과 '비슷한 회원' 집계에 섞이지 않게 한다. 이미 남긴 평가는 고치거나 지울 수 있다.
+     */
+    @Transactional(readOnly=true,timeout=10)
+    public Set<Long> visitedPlaceIds(String loginId) {
+        return new HashSet<>(itineraryItems.findVisitedPlaceIds(member(loginId),KoreaTime.now()));
+    }
     @Transactional(readOnly=true,timeout=10)
     public Form form(Long placeId, String loginId) {
         Long userId=member(loginId);
@@ -53,7 +62,9 @@ public class PlaceRatingService {
             var names=tags.findAllById(mine.tagIds()).stream().collect(Collectors.toMap(RatingTag::getId,RatingTag::getName));
             for(Long tagId:mine.tagIds()) if(!activeIds.contains(tagId) && names.containsKey(tagId)) dropped.add(names.get(tagId));
         }
-        return new Form(info(place),mine,active,summaries(List.of(placeId)).getOrDefault(placeId,Summary.EMPTY),List.copyOf(dropped));
+        // 새 평가는 다녀온 일정에 있는 장소만 받는다. 이미 남긴 평가는 고치거나 지울 수 있게 화면을 연다.
+        boolean canRate=mine!=null || itineraryItems.findVisitedPlaceIds(userId,KoreaTime.now()).contains(placeId);
+        return new Form(info(place),mine,active,summaries(List.of(placeId)).getOrDefault(placeId,Summary.EMPTY),List.copyOf(dropped),canRate);
     }
 
     /** 새 평가를 등록하거나, 이미 평가한 장소면 별점·태그·한줄평을 새 입력값으로 바꾼다. created=true면 새 평가다. */
@@ -69,6 +80,8 @@ public class PlaceRatingService {
         var allowed=activeTags().stream().map(Tag::id).collect(Collectors.toSet());
         if(!allowed.containsAll(chosen)) throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"화면에 있는 태그에서만 골라 주세요.");
         var existing=ratings.lockByUserIdAndPlaceId(userId,placeId).orElse(null);
+        if(existing==null && !itineraryItems.findVisitedPlaceIds(userId,KoreaTime.now()).contains(placeId))
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN,"다녀온 일정에 있는 장소만 평가할 수 있어요. 여행을 다녀온 뒤 저장한 일정에서 평가해 주세요.");
         PlaceRating rating;
         boolean created=existing==null;
         try {

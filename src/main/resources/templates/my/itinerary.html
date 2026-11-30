@@ -82,7 +82,8 @@
                 </th:block>
                 <a th:if="${!#strings.isEmpty(item.mapUrl) and (item.type != 'TRANSIT' or routeLink == null)}" th:href="${item.mapUrl}" target="_blank" rel="noopener noreferrer">위치 보기<span class="visually-hidden"> (새 창)</span></a>
                 <!--/* 이미 평가한 장소는 내 별점을 보여 주고, 평가하고 나면 이 항목 위치(#stop-일차-순번)로 돌아온다. */-->
-                <a th:if="${item.placeId != null and (item.type == 'VISIT' or item.type == 'MEAL' or item.type == 'STAY')}"
+                <a th:if="${item.placeId != null and (item.type == 'VISIT' or item.type == 'MEAL' or item.type == 'STAY')
+                          and (myRatingScores.get(item.placeId) != null or visitedPlaceIds.contains(item.placeId))}"
                    th:href="@{/my/ratings/{placeId}(placeId=${item.placeId},returnTo=${'/my/itineraries/' + itinerary.summary.id + '#stop-' + day.number + '-' + st.index})}"
                    th:text="${myRatingScores.get(item.placeId) != null ? '내 평가 ★' + myRatingScores.get(item.placeId) + ' · 바꾸기' : '이 장소 평가하기'}">이 장소 평가하기</a>
                 <a th:if="${routeLink != null}" th:href="${routeLink}"

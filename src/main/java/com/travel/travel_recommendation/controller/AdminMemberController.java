@@ -20,6 +20,7 @@ import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 @RequestMapping("/admin/members")
 public class AdminMemberController {
     private final ObjectProvider<AdminMemberService> services;
+    private final ObjectProvider<com.travel.travel_recommendation.service.VirtualReservationService> reservations;
 
     @GetMapping
     String list(@RequestParam(required=false) String keyword, @RequestParam(required=false) String status,
@@ -34,6 +35,11 @@ public class AdminMemberController {
     String detail(@PathVariable long id, Principal principal, HttpServletResponse response, Model model) {
         response.setHeader("Cache-Control","no-store");
         model.addAttribute("member",service().detail(id,login(principal)));
+        // 예약 수량 변경 이력은 회원 화면에서 빼고 관리자만 본다(2026-12-01). 예약 테이블이 없는 PC에서도 회원 상세는 연다.
+        var reservation=reservations.getIfAvailable();
+        java.util.List<?> logs=java.util.List.of();
+        try { if(reservation!=null) logs=reservation.memberLogs(id); } catch(DataAccessException missingTables) { logs=java.util.List.of(); }
+        model.addAttribute("reservationLogs",logs);
         return "admin/member";
     }
 

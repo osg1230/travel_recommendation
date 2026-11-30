@@ -37,7 +37,7 @@
             <th:block th:replace="~{fragments/rating :: recentList(${item.summary.recent})}"></th:block>
         </div>
         <!--/* 평가하고 돌아올 때 검색어(q)를 그대로 두어 같은 검색 결과로 돌아온다. */-->
-        <p class="place-links"><a th:href="@{/my/ratings/{id}(id=${item.place.placeId},returnTo=${'/my/ratings/browse'
+        <p class="place-links" th:if="${visitedPlaceIds.contains(item.place.placeId)}"><a th:href="@{/my/ratings/{id}(id=${item.place.placeId},returnTo=${'/my/ratings/browse'
             + (#strings.isEmpty(keyword) ? '' : '?q=' + #uris.escapeQueryParam(keyword))})}">이 장소 평가하기</a></p>
     </article>
 </main>

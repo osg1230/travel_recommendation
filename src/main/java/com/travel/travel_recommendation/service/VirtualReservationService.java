@@ -434,6 +434,26 @@ public class VirtualReservationService {
         return new Detail((Summary)row[0],(Long)row[1],(Boolean)row[2],stock((Long)row[3]).orElse(null),payments,logs,(LocalDateTime)row[4]);
     }
 
+    /**
+     * 관리자 회원 상세에서 보는 그 회원의 예약 수량 변경 이력(최근 50줄). 회원 화면에는 보여 주지 않는다(2026-12-01).
+     * 관리자 화면(/admin/**, 관리자 권한)에서만 부른다.
+     */
+    @Transactional(readOnly=true,timeout=10)
+    public List<MemberLog> memberLogs(Long userId) {
+        return jdbc.query("""
+            SELECT TOP 50 l.reservation_id, r.booking_snapshot_json, CAST(s.usage_start_at AS DATE) usage_date,
+                   l.event_type, l.before_quantity, l.delta_quantity, l.after_quantity, l.before_status, l.after_status, l.reason, l.created_at
+            FROM dbo.reservation_logs l
+            JOIN dbo.virtual_reservations r ON r.reservation_id=l.reservation_id
+            JOIN dbo.reservation_stock s ON s.stock_id=l.stock_id
+            WHERE r.user_id=? ORDER BY l.created_at DESC, l.reservation_log_id DESC""",
+            (rs,n)->new MemberLog(rs.getLong("reservation_id"),mapper.readTree(rs.getString("booking_snapshot_json")).path("placeName").asString(),
+                rs.getDate("usage_date").toLocalDate(),
+                new Log(rs.getString("event_type"),rs.getInt("before_quantity"),rs.getInt("delta_quantity"),rs.getInt("after_quantity"),
+                    rs.getString("before_status"),rs.getString("after_status"),rs.getString("reason"),time(rs,"created_at"))),
+            userId);
+    }
+
     // ───────────── 예약 신청(SFR-13-01, SFR-16-01) ─────────────
 
     /**
