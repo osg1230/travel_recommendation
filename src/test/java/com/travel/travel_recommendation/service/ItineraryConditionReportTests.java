@@ -56,6 +56,22 @@ class ItineraryConditionReportTests {
         assertThat(status(report,"숙박")).isEqualTo(Status.NEEDS_CHECK);
         assertThat(report.count(Status.UNMET)).isZero();
     }
+    // 운영정보를 찾은 관광지는 방문 날짜가 정기휴무 요일이 아닌 것을 확인했다고 알리고, 정보가 없는 곳(음식점)은 따로 센다(2026-11-30).
+    @Test void operatingCheckTellsHowManyPlacesHadTheirClosedDayChecked() {
+        var base=input(1,LocalDate.of(2026,10,1),null); var pool=base.places();
+        var museum=withInfo(pool.attractions().get(0),"09:00~18:00 (입장 마감 17:00)","매주 월요일 (단, 월요일이 공휴일인 경우 다음날 휴관)");
+        var temple=withInfo(pool.attractions().get(1),"09:00~18:00","연중무휴");
+        var input=new Input(base.recommendationId(),new PlaceCandidateView(pool.jobId(),pool.destination(),pool.durationDays(),pool.accommodationNeeded(),
+            List.of(museum,temple),pool.accommodations(),pool.restaurants()),base.conditions(),base.start(),base.end(),base.transport(),base.visitMinutes());
+        var check=ItineraryConditionReport.evaluate(input,generator.generate(input)).checks().stream()
+            .filter(c->c.name().equals("운영시간·휴무")).findFirst().orElseThrow();
+        assertThat(check.status()).isEqualTo(Status.NEEDS_CHECK);
+        assertThat(check.detail()).isEqualTo("장소 3곳 중 2곳은 방문 날짜가 정기휴무 요일이 아닌 것을 확인했고, 1곳은 운영정보가 없거나 자동 판단할 수 없어 방문 전 확인이 필요해요.");
+    }
+    private PlaceCandidate withInfo(PlaceCandidate place,String hours,String closedDays) {
+        return new PlaceCandidate(place.placeId(),place.name(),place.address(),place.subtype(),place.description(),place.sourceUrl(),
+            place.mapSearchUrl(),place.verifiedAt(),null,null,"SYSTEM",new PlaceOperatingInfo("123","14",hours,closedDays,"","",Instant.now()));
+    }
     // 고른 여행 취향마다 맞는 관광지가 일정에 있는지 보여 준다. 선호 조건이라 없으면 미충족이 아니라 확인 필요다.
     @Test void travelThemesAreReportedAsPreferenceByPlaceCategory() {
         var base=input(1,LocalDate.of(2026,10,1),null);

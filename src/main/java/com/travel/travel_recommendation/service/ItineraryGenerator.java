@@ -206,6 +206,10 @@ public class ItineraryGenerator {
             final int today=day;
             PlaceCandidate dayCenter=day<=centers.size()?centers.get(day-1):null;
             boolean centerTried=false; Set<Long> skipToday=new HashSet<>(); int misses=0;
+            // 오늘 첫 관광지로 넣으려다 정기휴무·운영시간 때문에 넣지 못한 이유. 끝내 한 곳도 넣지 못하면 이 이유를 알린다.
+            RecommendationException closedError=null;
+            // 문 여는 시각이 늦어 첫 관광지로는 넣지 못한 곳. 첫 관광지를 넣은 뒤 오늘 후보로 되돌린다.
+            Set<Long> retryLater=new HashSet<>();
             // 일정을 그대로 두는 수정안(빼기, 식당·숙소만 바꾸기, 더하기)은 그날 가기로 했던 곳을 같은 순서로 다시 넣는다.
             // 시간·운영시간이 맞지 않으면 아래에서 그날 가기로 했던 곳들만 가지고 평소처럼 다시 고른다.
             var keptVisits=keptVisits(input,day,remaining);
@@ -314,14 +318,23 @@ public class ItineraryGenerator {
                         if(replacement!=null) remaining.add(replacement);
                         continue;
                     }
-                    // 중심 장소가 오늘 휴무 등으로 들어가지 않으면 오늘은 다른 곳부터 시작한다.
+                    // 첫 관광지가 오늘 정기휴무이거나 운영시간에 맞지 않으면 이 곳만 미루고 다른 곳부터 본다(2026-11-30).
+                    // 운영정보를 초안마다 자동으로 조회하게 되면서, 예전처럼 여기서 실패시키면 한 곳 때문에 초안 전체가 만들어지지 않는다.
+                    // 문 여는 시각이 늦어서 안 된 곳(휴무일은 아님)은 첫 관광지를 넣은 뒤 오늘 다시 넣어 본다.
+                    if(visits==0 && "OPERATING_CONFLICT".equals(error.getCode())) {
+                        builder.reset(mark); skipToday.add(next.placeId()); closedError=error;
+                        if(!OperatingHoursValidator.closedOn(next.operatingInfo(),builder.date)) retryLater.add(next.placeId());
+                        continue;
+                    }
+                    // 중심 장소가 시간이 모자라 들어가지 않으면 오늘은 다른 곳부터 시작한다.
                     if((forceCenter || forceFirst) && DAY_FULL_CODES.contains(error.getCode())) { builder.reset(mark); skipToday.add(next.placeId()); continue; }
-                    // 첫 관광지부터 들어가지 않으면 그대로 실패를 알린다. 그 뒤라면 이 곳은 다음 날로 넘기고 오늘 들어갈 다른 곳을 본다.
+                    // 첫 관광지부터 시간이 모자라 들어가지 않으면 그대로 실패를 알린다. 그 뒤라면 이 곳은 다음 날로 넘기고 오늘 들어갈 다른 곳을 본다.
                     if(visits==0 || !DAY_FULL_CODES.contains(error.getCode())) throw error;
                     builder.reset(mark); skipToday.add(next.placeId()); misses++; continue;
                 }
                 if(spare) reserve.remove(next); else remaining.remove(next);
                 last=next; visits++; lastKind=input.activityOf(next);
+                skipToday.removeAll(retryLater); retryLater.clear();
                 placed.add(next); if(spare) spareNotes.put(next.placeId(),spareReason);
                 dineIfLate(builder,next,null,stay,dinnerDay,hadLunch);
             }
@@ -334,7 +347,7 @@ public class ItineraryGenerator {
                 day--; continue;
             }
             // 갈 수 있는 관광지가 남지 않아 하루를 비워 두게 되면 일정을 만들지 않는다.
-            if(visits==0) throw routeError!=null?routeError:failure("INSUFFICIENT_PLACES",day+"일차에 넣을 관광지가 부족해요. 여행 기간을 줄이거나 장소 목록에서 후보를 더 찾아 주세요.");
+            if(visits==0) throw routeError!=null?routeError:closedError!=null?closedError:failure("INSUFFICIENT_PLACES",day+"일차에 넣을 관광지가 부족해요. 여행 기간을 줄이거나 장소 목록에서 후보를 더 찾아 주세요.");
             // 그날 넣을 관광지를 정한 뒤, 같은 곳들을 더 짧게 도는 순서가 있으면 그 순서로 다시 넣어 본다(2026-10-31).
             // 가까운 곳부터 이어 고르면 남쪽 → 북쪽 → 다시 남쪽처럼 오갈 수 있기 때문이다. 시간·운영시간이 맞지 않으면 처음 순서를 쓴다.
             var shorter=keptOrder?null:shorterOrder(placed,previous,stay,locations);
@@ -411,6 +424,12 @@ public class ItineraryGenerator {
             previous=hotel!=null?hotel:null;
         }
         // 끝까지 넣지 못한 관광지는 일정에서 빼고 결과에 적는다. 필수·유지 장소가 남았으면 일정을 만들지 않는다.
+        // 여행하는 날이 모두 정기휴무일이라 넣지 못한 필수 장소는 시간이 모자란 것이 아니므로 이유를 따로 알린다.
+        var closedAllDays=remaining.stream().filter(p->mustVisit.contains(p.placeId())
+            && days.stream().allMatch(d->OperatingHoursValidator.closedOn(p.operatingInfo(),d.date()))).map(PlaceCandidate::name).toList();
+        if(!closedAllDays.isEmpty())
+            throw failure("OPERATING_CONFLICT","'"+String.join("', '",closedAllDays)+"'"+ReadableText.particle(String.join("",closedAllDays),"은")
+                +" 여행하는 날이 모두 안내된 정기휴무일이에요. 여행 날짜를 바꾸거나 꼭 가야 하는 곳에서 빼 주세요.");
         var missed=remaining.stream().filter(p->mustVisit.contains(p.placeId())).map(PlaceCandidate::name).toList();
         if(!missed.isEmpty())
             throw failure("TIME_OVERLAP","하루 시간 안에 '"+String.join("', '",missed)+"'"+ReadableText.particle(String.join("",missed),"을")+" 넣지 못했어요. 하루 시간을 늘리거나 관광지 체류시간을 줄여 주세요.");

@@ -1240,6 +1240,34 @@ class ItineraryGeneratorTests {
         assertThatThrownBy(()->generator.generate(blocked)).isInstanceOfSatisfying(RecommendationException.class,
             e->{ assertThat(e.getCode()).isEqualTo("OPERATING_CONFLICT"); assertThat(e.getMessage()).contains("장소1"); });
     }
+    // 관광공사 원문처럼 '매주 ○요일' 뒤에 공휴일 예외가 붙어 있어도 그 요일은 피한다(2026-11-30, 부산박물관 실제 문구).
+    @Test void avoidsWeeklyClosedDayEvenWhenTheNoticeHasHolidayExceptions() {
+        var base=input(2,LocalTime.of(20,0)); var pool=base.places();
+        var museum=withInfo(pool.attractions().getFirst(),new PlaceOperatingInfo("123","14","09:00~18:00 (입장 마감 17:00)",
+            "매주 목요일 (단, 목요일이 공휴일인 경우 다음날 휴관) / 1월 1일","","",Instant.now()));
+        var input=new Input(base.recommendationId(),new PlaceCandidateView(pool.jobId(),pool.destination(),pool.durationDays(),
+            pool.accommodationNeeded(),List.of(museum,pool.attractions().get(1)),pool.accommodations(),pool.restaurants()),
+            base.conditions(),base.start(),base.end(),base.transport(),base.visitMinutes());
+        // 첫날은 2026-10-01 목요일이라 둘째 날(금요일)로 미룬다. 넣은 항목에는 요일만 확인했다는 것과 원문을 함께 적는다.
+        var result=generator.generate(input);
+        assertThat(result.days().getFirst().items().stream().filter(i->i.type().equals("VISIT")).map(Item::placeId)).containsExactly(2L);
+        var visit=result.days().get(1).items().stream().filter(i->i.type().equals("VISIT")).findFirst().orElseThrow();
+        assertThat(visit.placeId()).isEqualTo(1L);
+        assertThat(visit.note()).contains("정기휴무 요일 아님","공휴일 등 그 밖의 휴무","휴무: 매주 목요일 (단,");
+    }
+    // 꼭 가야 하는 곳이 여행하는 날 내내 정기휴무면 시간이 모자란다고 하지 않고 휴무일이라고 알린다.
+    @Test void requiredPlaceClosedOnEveryTripDayIsReportedAsClosedNotAsLackOfTime() {
+        var base=input(1,LocalTime.of(18,0)); var pool=base.places();
+        var closed=withInfo(pool.attractions().getFirst(),new PlaceOperatingInfo("123","14","09:00~18:00","매주 목요일","","",Instant.now()));
+        var input=new Input(base.recommendationId(),new PlaceCandidateView(pool.jobId(),pool.destination(),pool.durationDays(),
+            pool.accommodationNeeded(),List.of(closed,pool.attractions().get(1)),pool.accommodations(),pool.restaurants()),
+            base.conditions(),base.start(),base.end(),base.transport(),base.visitMinutes(),null,
+            new Constraints(List.of(1L),null,false,null,List.of()),List.of());
+        assertThatThrownBy(()->generator.generate(input)).isInstanceOfSatisfying(RecommendationException.class, e->{
+            assertThat(e.getCode()).isEqualTo("OPERATING_CONFLICT");
+            assertThat(e.getMessage()).contains("장소1","정기휴무일","여행 날짜를 바꾸거나");
+        });
+    }
     private PlaceCandidate withInfo(PlaceCandidate place,PlaceOperatingInfo info) {
         return new PlaceCandidate(place.placeId(),place.name(),place.address(),place.subtype(),place.description(),
             place.sourceUrl(),place.mapSearchUrl(),place.verifiedAt(),null,null,"SYSTEM",info);
@@ -1253,7 +1281,15 @@ class ItineraryGeneratorTests {
         var pool=base.places();
         var withInfo=new PlaceCandidateView(pool.jobId(),pool.destination(),pool.durationDays(),pool.accommodationNeeded(),List.of(changed,pool.attractions().get(1)),pool.accommodations(),pool.restaurants());
         var input=new Input(base.recommendationId(),withInfo,base.conditions(),base.start(),base.end(),base.transport(),base.visitMinutes());
-        assertThatThrownBy(()->generator.generate(input)).isInstanceOfSatisfying(RecommendationException.class,e->assertThat(e.getCode()).isEqualTo("OPERATING_CONFLICT"));
+        // 09:00에 시작하는 날 10:00에 여는 곳은 첫 관광지로 넣지 못한다. 일정 전체를 실패시키지 않고 다른 곳을 먼저 넣은 뒤에 넣는다(2026-11-30).
+        var visits=generator.generate(input).days().getFirst().items().stream().filter(i->i.type().equals("VISIT")).toList();
+        assertThat(visits).extracting(Item::placeId).containsExactly(2L,1L);
+        assertThat(visits.get(1).start()).isAfterOrEqualTo(LocalTime.of(10,0));
+        // 갈 수 있는 곳이 모두 문 열기 전이면 어느 장소 때문인지 알린다.
+        var onlyLate=new Input(base.recommendationId(),new PlaceCandidateView(pool.jobId(),pool.destination(),pool.durationDays(),pool.accommodationNeeded(),
+            List.of(changed),pool.accommodations(),pool.restaurants()),base.conditions(),base.start(),base.end(),base.transport(),base.visitMinutes());
+        assertThatThrownBy(()->generator.generate(onlyLate)).isInstanceOfSatisfying(RecommendationException.class,
+            e->{ assertThat(e.getCode()).isEqualTo("OPERATING_CONFLICT"); assertThat(e.getMessage()).contains("장소1","10:00~18:00"); });
         assertThatThrownBy(()->generator.validate(input,plain)).isInstanceOfSatisfying(RecommendationException.class,e->assertThat(e.getCode()).isEqualTo("OPERATING_CONFLICT"));
         // 이전 작업 JSON에는 새 필드가 없어도 미확인 후보로 복원된다.
         var mapper=new tools.jackson.databind.json.JsonMapper();

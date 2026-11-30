@@ -31,6 +31,31 @@ public final class PlaceOperatingDetails {
         } catch (RuntimeException error) { throw invalid(); }
     }
 
+    /** 관광공사에서 장소를 하나로 찾지 못한 기록(tourApiOperatingMiss). 이 기간에는 초안을 만들 때마다 다시 검색하지 않는다. */
+    static final java.time.Duration MISS_REUSE = java.time.Duration.ofDays(7);
+    public record Miss(String name, String address, java.time.Instant missedAt) {}
+
+    public static boolean missedRecently(Place place, java.time.Instant now, ObjectMapper mapper) {
+        if (place.getDetailsJson() == null) return false;
+        try {
+            var node = mapper.readTree(place.getDetailsJson()).path("tourApiOperatingMiss");
+            if (!node.isObject()) return false;
+            var miss = mapper.treeToValue(node, Miss.class);
+            // 장소 이름·주소가 바뀌었으면 다시 찾아본다.
+            return place.getName().equals(miss.name()) && java.util.Objects.equals(place.getAddress(), miss.address())
+                && miss.missedAt() != null && !miss.missedAt().isAfter(now) && miss.missedAt().isAfter(now.minus(MISS_REUSE));
+        } catch (RuntimeException error) { return false; }
+    }
+
+    public static String writeMiss(Place place, java.time.Instant now, ObjectMapper mapper) {
+        var node = place.getDetailsJson() == null ? mapper.createObjectNode() : parse(place.getDetailsJson(), mapper);
+        if (!(node instanceof ObjectNode root)) throw invalid();
+        root.set("tourApiOperatingMiss", mapper.valueToTree(new Miss(place.getName(), place.getAddress(), now)));
+        try {
+            return mapper.writeValueAsString(root);
+        } catch (RuntimeException error) { throw invalid(); }
+    }
+
     private static tools.jackson.databind.JsonNode parse(String json, ObjectMapper mapper) {
         try { return mapper.readTree(json); } catch (RuntimeException error) { throw invalid(); }
     }

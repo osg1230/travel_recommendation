@@ -229,21 +229,30 @@ public final class ItineraryConditionReport {
     private static Check operating(Input input, Result result) {
         var pool = new ArrayList<>(input.attractionsWithReserve());
         pool.addAll(input.places().restaurants()); pool.addAll(input.places().accommodations());
-        int checked = 0, unknown = 0;
+        // matched: 운영시간·휴무를 모두 확인, dayOnly: 방문 날짜가 정기휴무 요일이 아닌 것만 확인, unknown: 정보가 없거나 읽지 못함.
+        int matched = 0, dayOnly = 0, unknown = 0;
         for (var day : result.days()) for (var item : day.items()) {
             if (!Set.of("VISIT", "MEAL", "STAY").contains(item.type())) continue;
             var place = pool.stream().filter(p -> p.placeId().equals(item.placeId())).findFirst().orElse(null);
             if (place == null) return new Check("운영시간·휴무", Status.UNMET, "'" + item.name() + "'" + ReadableText.particle(item.name(), "은") + " 후보에 없는 장소예요.");
             try {
                 String status = OperatingHoursValidator.check(place.name(), place.operatingInfo(), day.date(), item.start(), item.end());
-                if (status.startsWith("확인 필요")) unknown++; else checked++;
+                if (status.startsWith("확인 필요")) unknown++;
+                else if (status.startsWith(OperatingHoursValidator.DAY_CHECKED)) dayOnly++;
+                else matched++;
             } catch (RecommendationException e) {
                 return new Check("운영시간·휴무", Status.UNMET, e.getMessage());
             }
         }
-        if (unknown > 0) return new Check("운영시간·휴무", Status.NEEDS_CHECK,
-            "장소 " + (checked + unknown) + "곳 중 " + unknown + "곳은 운영정보가 없거나 자동 판단할 수 없어 방문 전 확인이 필요해요.");
-        return new Check("운영시간·휴무", Status.MET, "장소 " + checked + "곳이 안내된 운영시간·정기휴무와 맞아요. 임시 휴무는 확인해 주세요.");
+        int total = matched + dayOnly + unknown;
+        if (unknown == 0 && dayOnly == 0)
+            return new Check("운영시간·휴무", Status.MET, "장소 " + matched + "곳이 안내된 운영시간·정기휴무와 맞아요. 임시 휴무는 확인해 주세요.");
+        // 운영정보를 찾은 곳은 여행 날짜가 정기휴무 요일인지까지는 확인한 것이다. 운영시간·공휴일 휴무는 사용자가 확인해야 해서 '확인 필요'로 둔다.
+        if (unknown == 0) return new Check("운영시간·휴무", Status.NEEDS_CHECK,
+            "장소 " + total + "곳 모두 방문 날짜가 정기휴무 요일이 아닌 것을 확인했어요. 운영시간과 공휴일 휴무는 방문 전에 확인해 주세요.");
+        String checkedDays = matched + dayOnly == 0 ? "" : (matched + dayOnly) + "곳은 방문 날짜가 정기휴무 요일이 아닌 것을 확인했고, ";
+        return new Check("운영시간·휴무", Status.NEEDS_CHECK,
+            "장소 " + total + "곳 중 " + checkedDays + unknown + "곳은 운영정보가 없거나 자동 판단할 수 없어 방문 전 확인이 필요해요.");
     }
 
     /**

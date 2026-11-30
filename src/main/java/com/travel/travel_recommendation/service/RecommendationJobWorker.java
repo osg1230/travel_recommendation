@@ -27,6 +27,7 @@ public class RecommendationJobWorker {
     private final FestivalPlaceService festivalPlaces;
     private final PlacePhotoService photos;
     private final NearbyRestaurantService restaurants;
+    private final ItineraryOperatingService operatingInfos;
     private final PlacePickService placePicks;
     private final DestinationLandmarkService landmarks;
     private final DestinationProfileService profiles;
@@ -91,6 +92,9 @@ public class RecommendationJobWorker {
             try { placePicks.enrich(id); } catch(RuntimeException e) { log.warn("AI 관광지 순서 정하기를 건너뜀 job={} ({})",id,e.toString()); }
             // 고른 관광지·숙소 주변의 음식점을 먼저 찾아 요청에 더한다. 실패해도 기존 음식점 후보로 일정을 만든다.
             try { restaurants.enrich(id); } catch(RuntimeException e) { log.warn("주변 음식점 찾기를 건너뜀 job={} ({})",id,e.toString()); }
+            // 일정에 넣을 관광지의 관광공사 운영시간·휴무를 찾아 요청에 붙인다. 그래야 여행 날짜가 정기휴무일인 곳을 피할 수 있다.
+            // AI가 관광지를 고른 뒤에 불러 고른 곳만 조회하고, 실패해도 일정은 그대로 만든다.
+            try { operatingInfos.enrich(id); } catch(RuntimeException e) { log.warn("운영정보 조회를 건너뜀 job={} ({})",id,e.toString()); }
             ItineraryJobService.Work work;
             try { work=itineraries.claim(id); }
             catch(RuntimeException e) { claimFailed(id,e,()->itineraries.failClaim(id)); continue; }

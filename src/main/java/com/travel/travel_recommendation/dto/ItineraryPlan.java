@@ -65,6 +65,20 @@ public final class ItineraryPlan {
         public Input withPlaces(PlaceCandidateView places) {
             return new Input(recommendationId, places, conditions, start, end, transport, visitMinutes, revision, constraints, reserve, evening, home, choices, picking);
         }
+        /**
+         * 새로 조회한 운영정보(장소 ID → 정보)를 관광지 후보에 붙인다. 같은 관광지가 여러 목록(고른 곳·예비·저녁 관광·고르기 전 후보)에
+         * 들어 있으므로 모두 같은 값으로 바꾼다. 한쪽만 바꾸면 같은 장소가 서로 다른 후보로 취급된다.
+         */
+        public Input withOperatingInfo(Map<Long, PlaceOperatingInfo> found) {
+            java.util.function.UnaryOperator<List<PlaceCandidate>> attach = list -> list.stream()
+                .map(p -> found.containsKey(p.placeId()) ? p.withOperatingInfo(found.get(p.placeId())) : p).toList();
+            var view = new PlaceCandidateView(places.jobId(), places.destination(), places.durationDays(), places.accommodationNeeded(),
+                attach.apply(places.attractions()), places.accommodations(), places.restaurants());
+            var picked = picking == null ? null : new Picking(attach.apply(picking.pool()), picking.byAi(), picking.previous(),
+                picking.previousJobId(), picking.night(), picking.activities(), picking.values(), picking.myTaste());
+            return new Input(recommendationId, view, conditions, start, end, transport, visitMinutes, revision, constraints,
+                attach.apply(reserve), attach.apply(evening), home, choices, picked);
+        }
         public Input withEvening(List<PlaceCandidate> evening) {
             return new Input(recommendationId, places, conditions, start, end, transport, visitMinutes, revision, constraints, reserve, evening, home, choices, picking);
         }
