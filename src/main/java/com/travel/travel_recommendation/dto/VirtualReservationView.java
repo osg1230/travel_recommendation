@@ -52,7 +52,7 @@ public final class VirtualReservationView {
         public String failureName() {
             if (failureCode == null) return null;
             return switch (failureCode) {
-                case "TEST_DECLINED" -> "테스트 결제에서 거절";
+                case "TEST_DECLINED" -> "카드사에서 승인 거절";
                 case "RESERVATION_CANCELED" -> "결제 처리 전에 예약 취소";
                 default -> "처리하지 못함";
             };

@@ -90,7 +90,7 @@ public class SavedItineraryController {
         java.util.Map<Long,?> photoByPlace=java.util.Map.of();
         try { if(photo!=null && !visitIds.isEmpty()) photoByPlace=photo.photos(visitIds); } catch(RuntimeException error) { photoByPlace=java.util.Map.of(); }
         model.addAttribute("photoByPlace",photoByPlace);
-        // 숙소(모든 숙박 항목)와 같은 날짜에 수량이 있는 관광시설은 예약(체험)으로 이어 준다(SFR-13-01).
+        // 숙소(모든 숙박 항목)와 같은 날짜에 수량이 있는 관광시설은 예약으로 이어 준다(SFR-13-01).
         var reservation=reservations.getIfAvailable();
         java.util.List<com.travel.travel_recommendation.dto.VirtualReservationView.Bookable> bookables=java.util.List.of();
         // SQL 013·016을 적용하지 않은 PC에서도 일정 상세는 그대로 보여 준다.

@@ -81,7 +81,7 @@
                            th:text="${stock.room() ? '고른 객실의 1실 최대 인원 × 객실 수까지 예약할 수 있어요.' : '인원 수만큼 수량을 예약해요. 최대 ' + maxPeople + '명'}"></p>
                     </div>
                 </div>
-                <p class="help" th:text="${stock.priceNote}"></p>
+                <p class="help" th:if="${stock.priceNote != null}" th:text="${stock.priceNote}"></p>
                 <!--/* 같은 장소·날짜에 이미 진행 중인 예약이 있으면 알려 준다. 객실을 더 잡을 수도 있어 예약은 막지 않는다. */-->
                 <p class="notice" th:if="${existingReservationId != null}">
                     <span th:text="${'이 날짜에 이미 예약이 있어요(예약번호 ' + existingReservationId + ')'}"></span> –
@@ -100,12 +100,6 @@
                 <dt data-sum-row hidden>계산</dt><dd data-sum-row data-price-preview aria-live="polite" hidden></dd>
             </dl>
             <p class="reserve-total" data-sum-row hidden><span th:text="${free ? '금액' : '결제할 금액'}">결제할 금액</span><strong data-sum-total></strong></p>
-            <!--/* 실제 결제수단 대신 테스트 결제수단으로 결과를 골라 처리한다. 무료 시설은 결제 없이 예약만 한다. */-->
-            <fieldset th:unless="${free}">
-                <legend>테스트 결제 결과 (결제수단: 테스트 결제)</legend>
-                <label class="check-line"><input type="radio" name="outcome" value="approve" checked> 결제 성공</label>
-                <label class="check-line"><input type="radio" name="outcome" value="decline"> 결제 실패 (테스트)</label>
-            </fieldset>
             <button type="submit" data-pay-button th:data-free="${free}" th:text="${free ? '예약하기' : '결제하고 예약하기'}">결제하고 예약하기</button>
         </aside>
     </form>

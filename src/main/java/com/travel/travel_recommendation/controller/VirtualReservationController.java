@@ -78,7 +78,10 @@ public class VirtualReservationController {
         return "my/reservation-new";
     }
 
-    /** 예약을 신청하면서 바로 결제한다. outcome은 테스트 결제 결과(approve·decline)다. */
+    /**
+     * 예약을 신청하면서 바로 결제한다. 화면에는 결제 결과를 고르는 칸이 없어 늘 승인(approve)으로 처리한다(2026-12-01).
+     * outcome=decline은 결제 실패 처리를 자동 테스트로 확인하려고만 남겨 둔 값이다.
+     */
     @PostMapping
     String reserve(@RequestParam long stockId, @RequestParam(required=false) Long itineraryId,
                    @RequestParam(required=false) Integer quantity, @RequestParam(required=false) Integer partySize,
@@ -119,7 +122,7 @@ public class VirtualReservationController {
         if(expectedAmount==null) throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"결제 금액 정보가 없어요. 예약 화면을 다시 열어 주세요.");
         var result=service().pay(principal.getName(),id,idempotencyKey,expectedAmount,"decline".equals(outcome));
         String message="SUCCESS".equals(result.status())?"결제가 완료돼 예약이 확정됐어요."
-            :"FAILED".equals(result.status())?"결제가 실패했어요(테스트). 예약은 결제 대기 상태로 남아 있어 다시 결제할 수 있어요."
+            :"FAILED".equals(result.status())?"결제가 실패했어요. 예약은 결제 대기 상태로 남아 있어 다시 결제할 수 있어요."
             :"결제 상태를 확인해 주세요.";
         redirect.addFlashAttribute("savedMessage",result.replayed()?"이미 처리된 결제 요청이에요. "+message:message);
         return "redirect:/my/reservations/"+id;
