@@ -51,7 +51,7 @@ public class AiRequestLimiter {
         return acquire("", loginId, remoteAddress, MEMBER_LIMIT_PER_HOUR, GUEST_LIMIT_PER_HOUR);
     }
 
-    /** 일정 초안 작업과 유료 검색(참고 가격·AI 확인·AI 수정 요청)을 센다. 추천과 따로 세며 돌려주는 값은 tryAcquire와 같다. */
+    /** 일정 초안 작업과 유료 검색(참고 가격·AI 확인·AI 수정 요청), 취향 찾기의 AI 취향 정리를 센다. 추천과 따로 세며 돌려주는 값은 tryAcquire와 같다. */
     public String tryAcquireItinerary(String loginId, String remoteAddress) {
         return acquire("itinerary:", loginId, remoteAddress, MEMBER_ITINERARY_LIMIT_PER_HOUR, GUEST_ITINERARY_LIMIT_PER_HOUR);
     }

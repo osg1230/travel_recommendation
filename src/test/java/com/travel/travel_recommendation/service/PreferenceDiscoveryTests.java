@@ -50,9 +50,16 @@ class PreferenceDiscoveryTests {
         assertThat(PreferenceDiscovery.evaluate(answers)).isEqualTo(PreferenceDiscovery.evaluate(new LinkedHashMap<>(answers)));
         assertThat(PreferenceDiscovery.evaluate(answers).preferences()).extracting(Preference::tag, Preference::score)
             .containsExactly(tuple("FOOD", 2), tuple("CULTURE", 1));
-        // 선택을 바꾸면 이전 점수가 남지 않는다.
-        assertThat(PreferenceDiscovery.evaluate(answers("PHOTO", "B", "MUST_EAT", "B")).preferences()).extracting(Preference::tag)
-            .containsExactly("FOOD", "REST");
+        // 선택을 바꾸면 이전 점수가 남지 않는다(디저트는 맛집만 2026-11-30).
+        assertThat(PreferenceDiscovery.evaluate(answers("PHOTO", "B", "MUST_EAT", "B")).preferences()).extracting(Preference::tag, Preference::score)
+            .containsExactly(tuple("FOOD", 2));
+    }
+
+    // 태그는 장면에 드러난 취향만 붙인다(2026-11-30). 아쿠아리움·방탈출은 문화·역사로 세지 않는다.
+    @Test void sceneTagsMatchWhatTheSceneShows() {
+        var result = PreferenceDiscovery.evaluate(answers("DAY_OFF", "A", "THRILL", "A", "SEA_TIME", "A", "ANIMAL", "A", "INDOOR", "B"));
+        assertThat(result.preferences()).extracting(Preference::tag, Preference::score)
+            .containsExactly(tuple("ACTIVITY", 5), tuple("SEA", 2));
     }
 
     @Test void skippingOrNoPreferenceDoesNotInventPreferences() {
