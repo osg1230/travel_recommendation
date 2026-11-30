@@ -22,6 +22,7 @@ import org.springframework.web.server.ResponseStatusException;
 import tools.jackson.databind.ObjectMapper;
 import static org.assertj.core.api.Assertions.*;
 import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.not;
 import static org.mockito.Mockito.*;
 import static org.mockito.ArgumentMatchers.*;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.*;
@@ -425,7 +426,8 @@ class SavedItineraryRevisionIntegrationTests {
         assertThat(detail.pricesCheckedAt()).isEqualTo("2026-09-23 12:00");
         assertThat(detail.price(meal.placeId())).isNotNull();
         mvc.perform(get("/my/itineraries/"+id).with(user(owner.getLoginId())))
-            .andExpect(status().isOk()).andExpect(content().string(containsString("저장 당시 확인한 정보")))
+            // 저장 당시 조건 확인표는 보여 주지 않는다(2026-12-01 사용자 요청). 가격은 항목 옆에 그대로 보인다.
+            .andExpect(status().isOk()).andExpect(content().string(not(containsString("저장 당시 확인한 정보"))))
             .andExpect(content().string(containsString("저장 당시 참고 가격: 1인 12,000원")));
 
         // 가격을 찾지 않은 수정안을 적용하면 이전 초안의 가격은 남기지 않는다.
