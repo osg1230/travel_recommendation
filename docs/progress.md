@@ -2,6 +2,13 @@
 
 기준일: 2026-11-30 | 프로젝트: travel_recommendation | 서비스 이름: 다녀올게
 
+## 2026-11-30 확인 필요 항목 AI 웹 검색 제거 (`chore/remove-ai-verification`, 사용자 결정)
+
+- 이유: 초안 화면의 '확인 필요 항목 AI로 찾아보기'는 결과 대부분이 "못 찾음"이거나 실패해서 쓸모가 적었다(2026-10-11 도입).
+- 지운 것: 결과 화면의 버튼·결과 절·항목별 "AI 확인" 줄, `POST /itineraries/{id}/verify`, `OpenAiVerificationClient`·`VerificationQuestions`·`PlaceCheckDetails`·`VerificationProperties`(`travel.verification.auto`/`VERIFY_AUTO`), 초안 생성 중 자동 실행, AI 준비 안내에 넘기던 `aiChecks`, 조건 확인표의 "AI 웹 검색 N곳" 요약, `ItineraryPlan.Result.verifications`와 관련 테스트. 반려동물 동반(관광공사 정보)과 '여행 목적 활동' 조건 확인 항목은 그대로다.
+- 이전 데이터: 예전 초안 JSON의 `verifications` 값과 장소 `details_json.aiChecks`는 남아 있어도 읽을 때 무시된다(Spring 기본 JSON 설정으로 확인). DB 구조 변경 없음.
+- 확인: 컴파일, 관련 단위 테스트 31개, SQL Server `ItineraryIntegrationTests`·`ItineraryRevisionIntegrationTests`·`SavedItinerary*` 57개 실패·오류 0. 웹 서버에서 초안 화면을 직접 열어 보지는 않았다(결과 화면 렌더링은 통합 테스트로 확인).
+
 ## 2026-11-30 출발일로 정기휴무일 피하기: 운영정보 자동 조회 (`fix/trip-date-operating-check`, 사용자 요청)
 
 - 문제: 출발일을 받는 이유로 "장소별 휴무일 확인"을 안내하지만 실제로는 반영되지 않았다. 운영정보는 장소 목록에서 장소마다 '관광공사 운영정보 확인'을 눌러야만 조회해서, '○○ 일정 만들기'로 바로 만든 초안에는 정보가 하나도 없었다(이 PC DB의 장소 2,082곳 중 0곳). 조회하더라도 휴무 문구가 정확히 "매주 ○요일"일 때만 읽어, 관광공사 실제 문구("매주 월요일 (단, 월요일이 공휴일인 경우 다음날 휴관) / 1월 1일")는 읽지 못했다.

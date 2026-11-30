@@ -50,7 +50,6 @@ class ItineraryRevisionIntegrationTests {
     @org.springframework.test.context.bean.override.mockito.MockitoBean com.travel.travel_recommendation.service.DestinationLandmarkService landmarks;
     @MockitoBean TourApiClient tour;
     @MockitoBean OpenAiRevisionClient ai;
-    @MockitoBean OpenAiVerificationClient verifier;
     private MockHttpSession session;
     private byte[] hash;
     private UUID parent;
@@ -557,22 +556,6 @@ class ItineraryRevisionIntegrationTests {
             new ItineraryPlan.Constraints(List.of(required),null,false,null,List.of(),null,null),null,null,null,null);
         finish(draft);
         directChangeIsRefused(draft,"remove",required.toString(),"필수 방문 장소는 뺄 수 없어요");
-    }
-
-    // AI 확인 검색은 유료 호출이다. 찾을 항목이 없으면 부르지 않고, 저장한 결과가 있으면 다시 부르지 않으며, 검색 중 초안이 바뀌면 붙이지 않는다.
-    @Test void verificationIsReusedAndRefusedWhenTheDraftChanged() throws Exception {
-        when(verifier.configured()).thenReturn(true);
-        var draft=completedDraft();
-        assertThatThrownBy(()->schedules.lookupVerifications(draft,null,hash))
-            .isInstanceOf(ResponseStatusException.class).hasMessageContaining("찾아볼 확인 필요 항목이 없어요");
-        var saved=new ItineraryPlan.Verifications(List.of(),Instant.now());
-        String resultJson=jobs.findById(draft).orElseThrow().getResultJson();
-        assertThatThrownBy(()->schedules.saveVerifications(draft,null,hash,"{}",saved))
-            .isInstanceOf(ResponseStatusException.class).hasMessageContaining("일정이 바뀌었어요");
-        schedules.saveVerifications(draft,null,hash,resultJson,saved);
-        em.flush(); em.clear();
-        assertThat(schedules.lookupVerifications(draft,null,hash).checkedAt()).isEqualTo(saved.checkedAt());
-        verify(verifier,never()).lookup(any());
     }
 
     // 버스·비행기 안내와 실제 경로는 세션마다 10초에 한 번 받고, 다른 세션의 초안은 없는 것처럼 답한다.

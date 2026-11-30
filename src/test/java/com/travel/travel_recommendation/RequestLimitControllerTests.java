@@ -48,9 +48,7 @@ class RequestLimitControllerTests {
     @Test void paidSearchesAreNotStartedOverTheLimit() throws Exception {
         when(limiter.tryAcquireItinerary(any(),anyString())).thenReturn(LIMITED);
         mvc.perform(post(draft("prices")).with(csrf())).andExpect(flash().attribute("priceError",LIMITED));
-        mvc.perform(post(draft("verify")).with(csrf())).andExpect(flash().attribute("verifyError",LIMITED));
         verify(schedules,never()).lookupPrices(any(),any(),any());
-        verify(schedules,never()).lookupVerifications(any(),any(),any());
     }
 
     // 가격을 찾는 동안 다른 탭에서 다시 눌러도 같은 세션이면 검색을 또 시작하지 않고, 끝난 뒤에도 잠시 간격을 둔다.
