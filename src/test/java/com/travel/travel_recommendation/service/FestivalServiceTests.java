@@ -9,6 +9,8 @@ import static org.mockito.Mockito.*;
 
 class FestivalServiceTests {
     private static final LocalDate TODAY = LocalDate.of(2026, 9, 27);
+    /** 진행 중인 축제도 받으려고 62일 앞부터 묻는다(2026-12-01). */
+    private static final LocalDate ASKED = TODAY.minusDays(62);
 
     private RegionalFestival festival(String id, LocalDate start, LocalDate end) {
         return new RegionalFestival(id, "축제" + id, start, end, "", "", "", "");
@@ -16,7 +18,7 @@ class FestivalServiceTests {
 
     @Test void showsOngoingAndSoonFestivalsInStartOrderAndCachesPerDay() {
         var client = mock(TourApiClient.class);
-        when(client.searchFestivals("43", TODAY)).thenReturn(List.of(
+        when(client.searchFestivals("43", ASKED)).thenReturn(List.of(
             festival("late", TODAY.plusDays(10), TODAY.plusDays(12)),
             festival("now", TODAY.minusDays(3), TODAY.plusDays(2)),
             festival("far", TODAY.plusDays(61), TODAY.plusDays(62)),       // 두 달 뒤라 뺀다
@@ -28,7 +30,7 @@ class FestivalServiceTests {
         assertThat(service.findFestivals(chungbuk)).extracting(RegionalFestival::id).containsExactly("now", "late");
         assertThat(service.findFestival(chungbuk, "late")).isPresent();
         assertThat(service.findFestival(chungbuk, "far")).isEmpty();
-        verify(client, times(1)).searchFestivals("43", TODAY);
+        verify(client, times(1)).searchFestivals("43", ASKED);
     }
 
     // 15개까지 받아 6개씩 나누고, 없는 쪽 번호는 가장 가까운 쪽으로 맞춘다. 쪽을 넘겨도 API는 한 번만 부른다.
@@ -36,7 +38,7 @@ class FestivalServiceTests {
         var client = mock(TourApiClient.class);
         var many = new java.util.ArrayList<RegionalFestival>();
         for (int i = 0; i < 20; i++) many.add(festival(String.valueOf(i), TODAY.plusDays(i), TODAY.plusDays(i + 1)));
-        when(client.searchFestivals("12", TODAY)).thenReturn(many);
+        when(client.searchFestivals("12", ASKED)).thenReturn(many);
         var service = new FestivalService(client, () -> TODAY);
         var jeonnam = FestivalService.province("12").orElseThrow();
 
@@ -50,7 +52,7 @@ class FestivalServiceTests {
         assertThat(last.hasNext()).isFalse();
         assertThat(service.findFestivalPage(jeonnam, 99).page()).isEqualTo(3);
         assertThat(service.findFestivalPage(jeonnam, 0).page()).isEqualTo(1);
-        verify(client, times(1)).searchFestivals("12", TODAY);
+        verify(client, times(1)).searchFestivals("12", ASKED);
     }
 
     // 2026-12-01: 한 시·군에 축제가 몰려 있어도 시·군을 돌아가며 골라 첫 쪽에 여러 시·군이 보인다.
@@ -63,7 +65,7 @@ class FestivalServiceTests {
         list.add(new RegionalFestival("icheon", "이천 축제", TODAY.plusDays(30), TODAY.plusDays(31), "경기도 이천시 부발읍", "", "", ""));
         list.add(new RegionalFestival("paju1", "파주 축제1", TODAY.plusDays(5), TODAY.plusDays(6), "경기도 파주시 탄현면", "", "", ""));
         list.add(new RegionalFestival("paju2", "파주 축제2", TODAY.plusDays(40), TODAY.plusDays(41), "경기도 파주시 문산읍", "", "", ""));
-        when(client.searchFestivals("41", TODAY)).thenReturn(list);
+        when(client.searchFestivals("41", ASKED)).thenReturn(list);
         var service = new FestivalService(client, () -> TODAY);
         var gyeonggi = FestivalService.province("41").orElseThrow();
         // 첫 바퀴: 시·군마다 가장 이른 축제(수원·파주·가평·이천), 둘째 바퀴: 수원·파주, 그 뒤 수원만 남는다.
@@ -80,13 +82,13 @@ class FestivalServiceTests {
         for (int i = 0; i < 20; i++) many.add(festival(String.valueOf(i), from.plusDays(i), from.plusDays(i)));
         many.add(festival("after", until.plusDays(1), until.plusDays(2)));        // 여행이 끝난 뒤라 뺀다
         many.add(festival("yearly", from.minusDays(100), until.plusDays(10)));     // 상설 행사라 뺀다
-        when(client.searchFestivals("12", from)).thenReturn(many);
+        when(client.searchFestivals("12", from.minusDays(62))).thenReturn(many);
         var service = new FestivalService(client, () -> TODAY);
         var jeonnam = FestivalService.province("12").orElseThrow();
 
         assertThat(service.findFestivalsBetween(jeonnam, from, until)).hasSize(20).extracting(RegionalFestival::id).doesNotContain("after", "yearly");
         service.findFestivalsBetween(jeonnam, from, until);
-        verify(client, times(1)).searchFestivals("12", from);
+        verify(client, times(1)).searchFestivals("12", from.minusDays(62));
     }
 
     @Test void onlyKnownProvinceCodesAreAccepted() {
