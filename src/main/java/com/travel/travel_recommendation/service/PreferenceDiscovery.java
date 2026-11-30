@@ -11,6 +11,8 @@ import java.util.random.RandomGenerator;
  * 이번 여행의 취향을 도출한다. AI를 쓰지 않으므로 같은 선택에는 항상 같은 결과가 나온다.
  * 질문은 자유로운 소재로 묻되, 태그는 여행 취향(THEME) 키워드의 값(NATURE·SEA·REST·FOOD·CULTURE·ACTIVITY)만 쓴다.
  * 결과가 조건 입력의 '여행 취향'으로 그대로 들어가야 하기 때문이다.
+ * 태그는 장면에 직접 드러난 취향만 붙인다(2026-11-30 정리). 예: 아쿠아리움은 문화·역사가 아니라 바다·체험, 디저트 가게는 휴식 없이 맛집만.
+ * 장면에 없는 취향까지 붙이면 한 번 고른 답이 여러 취향에 1점씩 나눠 줘 결과가 흐려지기 때문이다.
  *
  * 첫 질문은 시작 질문 중 하나를 무작위로 고르고(화면 담당), 그 뒤 질문은 앞선 답으로 정해진다.
  * 예를 들어 '여름'을 고르면 여름에 즐길 거리를 묻는 질문이 이어진다. 한 번에 최대 5개를 묻는다.
@@ -50,9 +52,9 @@ public final class PreferenceDiscovery {
         // 시작 질문
         new Question("SEASON", "여름과 겨울 중 어느 쪽이 더 좋아요?", List.of(
             option("A", "여름, 시원한 물가에서 신나게 놀기", List.of("SEA", "ACTIVITY"), "SUMMER_DAY", "SUMMER_NIGHT"),
-            option("B", "겨울, 찬 공기 속에서 따뜻하게 쉬기", List.of("NATURE", "REST"), "WINTER_DAY", "WINTER_NIGHT"))),
+            option("B", "겨울, 찬 공기 속에서 따뜻하게 쉬기", List.of("REST"), "WINTER_DAY", "WINTER_NIGHT"))),
         new Question("PHOTO", "여행 사진첩에 가장 많이 남는 사진은?", List.of(
-            option("A", "탁 트인 풍경 사진", List.of("NATURE", "SEA"), "VIEW_SPOT"),
+            option("A", "탁 트인 풍경 사진", List.of("NATURE"), "VIEW_SPOT"),
             option("B", "그날 먹은 음식 사진", List.of("FOOD"), "MUST_EAT"))),
         new Question("DAY_OFF", "평소 쉬는 날엔 주로 뭘 하나요?", List.of(
             option("A", "밖에 나가 운동하거나 여기저기 돌아다니기", List.of("ACTIVITY"), "THRILL", "ANIMAL"),
@@ -64,8 +66,8 @@ public final class PreferenceDiscovery {
             option("A", "우산 쓰고 비 오는 풍경 즐기기", List.of("NATURE", "REST"), "WALK", "NIGHT"),
             option("B", "박물관이나 실내 체험관으로 가기", List.of("CULTURE", "ACTIVITY"), "INDOOR", "ANIMAL"))),
         new Question("PLAYLIST", "여행길에 틀고 싶은 노래는?", List.of(
-            option("A", "창문 열고 따라 부르는 신나는 노래", List.of("ACTIVITY", "SEA"), "THRILL", "SUMMER_DAY"),
-            option("B", "창밖을 보며 듣는 잔잔한 노래", List.of("REST", "NATURE"), "WALK", "SECOND_MORNING"))),
+            option("A", "창문 열고 따라 부르는 신나는 노래", List.of("ACTIVITY"), "THRILL", "SUMMER_DAY"),
+            option("B", "창밖을 보며 듣는 잔잔한 노래", List.of("REST"), "WALK", "SECOND_MORNING"))),
 
         // 계절에서 이어지는 질문
         new Question("SUMMER_DAY", "여름 낮에 하고 싶은 건?", List.of(
@@ -84,16 +86,16 @@ public final class PreferenceDiscovery {
         // 그 밖의 이어지는 질문
         new Question("VIEW_SPOT", "멋진 풍경을 본다면 어디가 좋아요?", List.of(
             option("A", "해 뜨는 바닷가", List.of("SEA"), "SEA_TIME"),
-            option("B", "구름 걸린 산 정상", List.of("NATURE", "ACTIVITY"), "MOUNTAIN"))),
+            option("B", "구름 걸린 산 정상", List.of("NATURE"), "MOUNTAIN"))),
         new Question("MUST_EAT", "여행지에서 꼭 먹어 보고 싶은 건?", List.of(
             option("A", "그 지역에서만 먹는 향토 음식", List.of("FOOD", "CULTURE"), "LOCAL_LIFE"),
-            option("B", "줄 서서 먹는 빵과 디저트", List.of("FOOD", "REST"), "AFTERNOON"))),
+            option("B", "줄 서서 먹는 빵과 디저트", List.of("FOOD"), "AFTERNOON"))),
         new Question("THRILL", "짜릿함은 어느 정도가 좋아요?", List.of(
             option("A", "짚라인이나 패러글라이딩처럼 심장 뛰는 체험", List.of("ACTIVITY"), "SEA_TIME"),
             option("B", "자전거나 레일바이크 정도면 충분", List.of("ACTIVITY", "NATURE"), "WALK"))),
         new Question("SECOND_MORNING", "여행 둘째 날 아침은?", List.of(
             option("A", "늦잠 자고 느지막이 브런치 먹기", List.of("REST", "FOOD"), "AFTERNOON"),
-            option("B", "일출 보러 일찍 나가기", List.of("NATURE", "SEA"), "VIEW_SPOT"))),
+            option("B", "일출 보러 일찍 나가기", List.of("NATURE"), "VIEW_SPOT"))),
         new Question("LOCAL_LIFE", "여행지의 동네 분위기를 느끼려면?", List.of(
             option("A", "오일장이나 전통시장 구경하기", List.of("FOOD", "CULTURE"), "SOUVENIR"),
             option("B", "동네 작은 책방이나 공방 찾아가기", List.of("CULTURE", "REST"), "AFTERNOON"))),
@@ -102,7 +104,7 @@ public final class PreferenceDiscovery {
             option("B", "고즈넉한 정원과 연못가에서 쉬기", List.of("CULTURE", "REST"), "WALK"))),
         new Question("INDOOR", "실내에서 시간을 보낸다면?", List.of(
             option("A", "박물관이나 미술관에서 전시 보기", List.of("CULTURE"), "OLD_STREET"),
-            option("B", "방탈출이나 만들기 체험하기", List.of("ACTIVITY", "CULTURE"), "SOUVENIR"))),
+            option("B", "방탈출이나 만들기 체험하기", List.of("ACTIVITY"), "SOUVENIR"))),
         new Question("WALK", "걷는 길을 고른다면?", List.of(
             option("A", "바다 옆 해안 산책로", List.of("SEA", "NATURE"), "SEA_TIME"),
             option("B", "숲속 휴양림 길", List.of("NATURE", "REST"), "MOUNTAIN"))),
@@ -117,9 +119,9 @@ public final class PreferenceDiscovery {
             option("B", "오래된 산사와 문화재 둘러보기", List.of("NATURE", "CULTURE"), "OLD_STREET"))),
         new Question("AFTERNOON", "느긋한 오후를 보낸다면?", List.of(
             option("A", "전망 좋은 카페에서 책 읽기", List.of("REST"), "NIGHT"),
-            option("B", "동네 빵집과 디저트 가게 찾아다니기", List.of("FOOD", "REST"), "LOCAL_LIFE"))),
+            option("B", "동네 빵집과 디저트 가게 찾아다니기", List.of("FOOD"), "LOCAL_LIFE"))),
         new Question("ANIMAL", "동물을 만날 수 있다면?", List.of(
-            option("A", "아쿠아리움에서 바다 생물 보기", List.of("SEA", "CULTURE"), "INDOOR"),
+            option("A", "아쿠아리움에서 바다 생물 보기", List.of("SEA", "ACTIVITY"), "INDOOR"),
             option("B", "목장에서 먹이 주기나 승마 체험하기", List.of("ACTIVITY", "NATURE"), "WALK"))),
         new Question("SOUVENIR", "기념품으로 챙기고 싶은 건?", List.of(
             option("A", "그 지역 특산 먹거리", List.of("FOOD"), "MUST_EAT"),
@@ -274,9 +276,7 @@ public final class PreferenceDiscovery {
      * 지역은 묻지 않았으므로 넣지 않는다(전국에서 추천). 사용자가 화면에서 고쳐서 보낼 수 있다.
      */
     public static String tripSentence(Result result, LocalDate saturday) {
-        var sunday = saturday.plusDays(1);
-        var sentence = new StringBuilder("%d년 %d월 %d일 토요일부터 %d월 %d일 일요일까지 1박 2일로 국내 여행을 가고 싶어요.".formatted(
-            saturday.getYear(), saturday.getMonthValue(), saturday.getDayOfMonth(), sunday.getMonthValue(), sunday.getDayOfMonth()));
+        var sentence = new StringBuilder(dateSentence(saturday));
         var top = result.preferences().stream().limit(3).toList();
         if (!top.isEmpty()) {
             sentence.append(' ').append(String.join(", ", top.stream().map(Preference::name).toList()))
@@ -285,6 +285,34 @@ public final class PreferenceDiscovery {
             sentence.append(" 특히 ").append(String.join(", ", scenes)).append(" 같은 여행이 끌려요.");
         }
         return sentence.toString();
+    }
+
+    /** AI가 정리한 바람(request)에 날짜 문장을 붙인 추천 문장. 날짜는 AI가 아니라 서버가 고른 주말로 정한다. */
+    public static String tripSentence(String request, LocalDate saturday) {
+        return dateSentence(saturday) + " " + request;
+    }
+
+    private static String dateSentence(LocalDate saturday) {
+        var sunday = saturday.plusDays(1);
+        return "%d년 %d월 %d일 토요일부터 %d월 %d일 일요일까지 1박 2일로 국내 여행을 가고 싶어요.".formatted(
+            saturday.getYear(), saturday.getMonthValue(), saturday.getDayOfMonth(), sunday.getMonthValue(), sunday.getDayOfMonth());
+    }
+
+    /**
+     * AI에게 보낼 답변 글. 질문마다 두 보기와 고른 답을 한 줄로 적는다. 건너뛴 질문은 뺀다.
+     * 고르지 않은 보기도 함께 보내야 AI가 '둘 중 이쪽을 골랐다'는 맥락을 안다.
+     */
+    public static String aiInput(SequencedMap<String, String> answers) {
+        var lines = new ArrayList<String>();
+        for (var entry : answers.entrySet()) {
+            if (SKIP.equals(entry.getValue())) continue;
+            var question = question(entry.getKey());
+            String choice = NO_PREFERENCE.equals(entry.getValue()) ? "상관없음"
+                : question.options().stream().filter(o -> o.id().equals(entry.getValue())).findFirst().orElseThrow().scene();
+            lines.add("%d. %s (보기: %s / %s) → 고른 답: %s".formatted(lines.size() + 1, question.prompt(),
+                question.options().get(0).scene(), question.options().get(1).scene(), choice));
+        }
+        return String.join("\n", lines);
     }
 
     public static Question question(String id) {

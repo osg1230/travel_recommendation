@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="ko" xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>찾은 여행 취향 | 다녀올게</title>
+    <link rel="stylesheet" th:href="@{/css/app.css}">
+    <script defer th:src="@{/js/travel-analysis.js}"></script>
+</head>
+<body>
+<header th:replace="~{fragments/layout :: header}"></header>
+<main class="travel">
+<nav th:replace="~{fragments/layout :: flowSteps(1)}"></nav>
+    <a class="back-link" th:href="@{/travel/conditions/discover(step=${lastStep})}">← 선택 다시 고르기</a>
+    <p class="eyebrow">여행 준비 · 취향 찾기 결과</p>
+
+    <!-- AI가 정리한 취향. 고른 답만 근거로 쓰며, 여행지와 날짜는 이 뒤 추천 단계에서 정한다. -->
+    <th:block th:if="${taste != null}">
+        <h1 th:text="${taste.title}">이번 여행 취향</h1>
+        <p class="intro" th:text="${taste.summary}"></p>
+        <section class="condition-section">
+            <h2>이런 걸 좋아할 것 같아요</h2>
+            <ul><li th:each="like : ${taste.likes}" th:text="${like}"></li></ul>
+        </section>
+    </th:block>
+    <!-- AI가 정리하지 못했으면 규칙으로 찾은 취향 이름만 보여 준다. -->
+    <th:block th:if="${taste == null}">
+        <h1>이번 여행에서 끌리는 취향이에요</h1>
+        <p class="intro" th:text="${#strings.listJoin(result.preferences.![name], ', ')}"></p>
+    </th:block>
+
+    <!-- 화면이 열리면 travel-analysis.js가 바로 보낸다(data-auto-submit). 스크립트가 없거나 이미 보낸 답이면 버튼으로 보낸다. -->
+    <form class="condition-section" method="post" th:action="@{/travel/conditions/recommend}" data-analysis-form
+          th:attr="data-auto-submit=${autoSubmit ? 'true' : null}">
+        <h2 th:text="${autoSubmit ? '이 취향으로 여행지를 찾고 있어요' : '이 취향으로 여행지 추천받기'}">이 취향으로 여행지 추천받기</h2>
+        <input type="hidden" name="inputMode" value="TEXT">
+        <input type="hidden" name="inputToken" th:value="${inputToken}">
+        <input type="hidden" name="originalText" th:value="${tripSentence}">
+        <p class="help" th:text="${'추천에 보내는 문장: ' + tripSentence}"></p>
+        <div class="form-actions"><button type="submit">여행지 추천받기</button></div>
+        <p class="help" role="status" data-analysis-status hidden>여행지를 찾고 있어요. 10초쯤 걸려요.</p>
+    </form>
+
+    <p class="help"><a th:href="@{/travel/conditions/discover/result/detail}">문장을 고치거나 조건을 직접 고르고 싶다면</a></p>
+</main>
+</body>
+</html>

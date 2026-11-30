@@ -16,6 +16,11 @@
             else sent = false;
         }, 250);
     }
+    // 마지막 답이나 '남은 질문 건너뛰고 추천받기'는 AI가 취향을 정리하느라 몇 초 걸리므로 처리 중 안내를 보여 준다.
+    const status = form.querySelector('[data-discover-status]');
+    function showStatus() { if (status) status.hidden = false; }
+    if (form.hasAttribute('data-last')) form.addEventListener('submit', showStatus);
+    document.querySelector('[data-discover-finish]')?.addEventListener('click', showStatus);
     form.querySelectorAll('input[name="answer"]').forEach(input => {
         input.addEventListener('click', submitSoon);
         input.addEventListener('change', submitSoon);

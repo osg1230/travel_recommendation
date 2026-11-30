@@ -2,10 +2,14 @@ package com.travel.travel_recommendation.controller;
 
 import com.travel.travel_recommendation.dto.TravelConditionForm;
 import com.travel.travel_recommendation.dto.TravelKeyword;
+import com.travel.travel_recommendation.service.AiRequestLimiter;
+import com.travel.travel_recommendation.service.OpenAiTasteClient;
 import com.travel.travel_recommendation.service.PreferenceDiscovery;
 import com.travel.travel_recommendation.service.TravelConditionOptions;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.servlet.http.HttpSession;
+import java.security.Principal;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.*;
@@ -23,6 +27,7 @@ import tools.jackson.databind.ObjectMapper;
 /**
  * 선택형 여행 취향 탐색 화면(SFR-02-05·06). 답변과 결과는 세션에만 두고, 사용자가 확인한 취향만
  * 기존 조건 입력의 '여행 취향'으로 옮긴다. 이후 흐름(조건 확인·보완·확정·추천)은 기존과 같다.
+ * 마지막 질문에 답하면 AI가 정리한 취향 문장으로 바로 여행지 추천을 받는다(결과 화면 → 추천).
  */
 @Controller
 @RequiredArgsConstructor
@@ -35,9 +40,16 @@ public class PreferenceDiscoveryController {
     public static final String FIRST_KEY = "preferenceDiscoveryFirst";
     /** 바로 추천받기에 쓸, 무작위로 고른 토요일. */
     public static final String WEEKEND_KEY = "preferenceDiscoveryWeekend";
+    /** AI가 정리한 이번 답변의 취향. 답이 바뀌면 다시 정리한다. */
+    public static final String TASTE_KEY = "preferenceDiscoveryTaste";
+    /** 바로 추천을 자동으로 보낸 답변. 같은 답으로 결과 화면을 다시 열면 자동으로 보내지 않는다. */
+    public static final String AUTO_SENT_KEY = "preferenceDiscoveryAutoSent";
+    private record CachedTaste(Map<String, String> answers, OpenAiTasteClient.Taste taste) {}
     private static final int PRESELECT = 3;
     private final TravelConditionOptions options;
     private final ObjectMapper mapper;
+    private final OpenAiTasteClient tasteClient;
+    private final AiRequestLimiter limiter;
 
     /**
      * 질문을 한 개씩 보여 준다. step이 없으면 다음 질문을, 있으면 이미 답한 그 질문을 다시 보여 줘 답을 고치게 한다.
@@ -90,12 +102,44 @@ public class PreferenceDiscoveryController {
         return PreferenceDiscovery.nextQuestion(updated) == null ? "redirect:/travel/conditions/discover/result" : "redirect:/travel/conditions/discover";
     }
 
+    /**
+     * 마지막 질문에 답하면 오는 화면. AI가 고른 답으로 이번 여행 취향을 정리하고 추천 문장을 써서,
+     * 이 화면이 열리자마자 여행지 추천(/travel/conditions/recommend)으로 보낸다(2026-11-30 사용자 요청).
+     * 취향이 하나도 나오지 않았으면(모두 건너뛰기·상관없음) 바로 추천하지 않고 결과 화면에서 안내한다.
+     */
     @GetMapping("/result")
-    String result(HttpSession session, HttpServletResponse response, Model model) {
+    String result(HttpSession session, HttpServletResponse response, Principal principal, HttpServletRequest request, Model model) {
         response.setHeader("Cache-Control", "no-store");
         var answers = answers(session);
         if (answers.isEmpty()) return "redirect:/travel/conditions/discover";
         var result = PreferenceDiscovery.evaluate(answers);
+        if (result.empty()) return detail(answers, result, session, model);
+        var saturday = weekend(session, PreferenceDiscovery.season(result));
+        var taste = taste(answers, session, principal == null ? null : principal.getName(), request.getRemoteAddr());
+        model.addAttribute("result", result);
+        model.addAttribute("taste", taste);
+        model.addAttribute("lastStep", answers.size() - 1);
+        // AI가 정리하지 못했으면 지금까지처럼 규칙 결과(취향 이름과 고른 장면)로 문장을 만든다.
+        model.addAttribute("tripSentence", taste == null ? PreferenceDiscovery.tripSentence(result, saturday)
+            : PreferenceDiscovery.tripSentence(taste.request(), saturday));
+        model.addAttribute("inputToken", TravelConditionController.issueInputToken(session));
+        // 같은 답으로는 한 번만 자동으로 보낸다. 추천 화면에서 뒤로 와도 추천을 또 만들지 않고 버튼으로 다시 보내게 한다.
+        boolean autoSubmit = !answers.equals(session.getAttribute(AUTO_SENT_KEY));
+        session.setAttribute(AUTO_SENT_KEY, new LinkedHashMap<>(answers));
+        model.addAttribute("autoSubmit", autoSubmit);
+        return "travel/discover-go";
+    }
+
+    /** 찾은 취향을 점수·근거와 함께 보고, 조건 입력에 반영하거나 문장을 고쳐 추천받는 화면. */
+    @GetMapping("/result/detail")
+    String resultDetail(HttpSession session, HttpServletResponse response, Model model) {
+        response.setHeader("Cache-Control", "no-store");
+        var answers = answers(session);
+        if (answers.isEmpty()) return "redirect:/travel/conditions/discover";
+        return detail(answers, PreferenceDiscovery.evaluate(answers), session, model);
+    }
+
+    private String detail(LinkedHashMap<String, String> answers, PreferenceDiscovery.Result result, HttpSession session, Model model) {
         model.addAttribute("result", result);
         model.addAttribute("lastStep", answers.size() - 1);
         model.addAttribute("themes", themes());
@@ -108,9 +152,27 @@ public class PreferenceDiscoveryController {
         var saturday = weekend(session, season);
         model.addAttribute("tripSaturday", saturday);
         model.addAttribute("tripSeason", season == null ? null : season.getLabel());
-        model.addAttribute("tripSentence", PreferenceDiscovery.tripSentence(result, saturday));
+        // AI가 정리한 취향이 있으면 그 문장을, 없으면 규칙으로 만든 문장을 고쳐 쓰게 한다.
+        var taste = cachedTaste(answers, session);
+        model.addAttribute("tripSentence", taste == null ? PreferenceDiscovery.tripSentence(result, saturday)
+            : PreferenceDiscovery.tripSentence(taste.request(), saturday));
         model.addAttribute("inputToken", TravelConditionController.issueInputToken(session));
         return "travel/discover-result";
+    }
+
+    /**
+     * 이번 답변으로 AI가 정리한 취향. 같은 답이면 세션에 둔 결과를 다시 쓰고(새로고침해도 다시 부르지 않음),
+     * 유료 호출 횟수를 넘었거나 AI가 실패하면 null이다. 실패한 결과도 기억해 새로고침마다 다시 부르지 않는다.
+     */
+    private OpenAiTasteClient.Taste taste(LinkedHashMap<String, String> answers, HttpSession session, String login, String remoteAddress) {
+        if (session.getAttribute(TASTE_KEY) instanceof CachedTaste cached && cached.answers().equals(answers)) return cached.taste();
+        if (!tasteClient.configured() || limiter.tryAcquireItinerary(login, remoteAddress) != null) return null;
+        var taste = tasteClient.taste(PreferenceDiscovery.aiInput(answers));
+        session.setAttribute(TASTE_KEY, new CachedTaste(new LinkedHashMap<>(answers), taste));
+        return taste;
+    }
+    private static OpenAiTasteClient.Taste cachedTaste(LinkedHashMap<String, String> answers, HttpSession session) {
+        return session.getAttribute(TASTE_KEY) instanceof CachedTaste cached && cached.answers().equals(answers) ? cached.taste() : null;
     }
 
     /**
@@ -177,6 +239,8 @@ public class PreferenceDiscoveryController {
         session.removeAttribute(ANSWERS_KEY);
         session.removeAttribute(FIRST_KEY);
         session.removeAttribute(WEEKEND_KEY);
+        session.removeAttribute(TASTE_KEY);
+        session.removeAttribute(AUTO_SENT_KEY);
         return "redirect:/travel/conditions/discover";
     }
 

@@ -38,7 +38,7 @@ class PreferenceDiscoveryIntegrationTests {
         mvc.perform(post("/travel/conditions/discover").session(session).with(csrf()).param("question", "SUMMER_DAY").param("answer", "B").param("step", "1"))
             .andExpect(redirectedUrl("/travel/conditions/discover"));
         // 여름(바다·체험) + 계곡에서 쉬기(자연·휴식): 모두 1점이라 바다·자연·휴식 순서로 미리 고른다.
-        mvc.perform(get("/travel/conditions/discover/result").session(session))
+        mvc.perform(get("/travel/conditions/discover/result/detail").session(session))
             .andExpect(model().attribute("preselected", contains(id("바다"), id("자연"), id("휴식"))));
         mvc.perform(post("/travel/conditions/discover/apply").session(session).with(csrf()).param("themes", id("바다"), id("휴식")))
             .andExpect(redirectedUrl("/travel/conditions"));
