@@ -16,7 +16,7 @@
     <p class="intro">더 끌리는 쪽을 골라 주세요. 정답은 없어요.</p>
     <p class="help">둘 다 괜찮으면 '상관없음', 답하기 어려우면 '건너뛰기'를 고르세요.</p>
 
-    <form method="post" th:action="@{/travel/conditions/discover}" data-discover-form>
+    <form method="post" th:action="@{/travel/conditions/discover}" data-discover-form th:attr="data-last=${step + 1 >= total ? 'true' : null}">
         <input type="hidden" name="question" th:value="${question.id}">
         <input type="hidden" name="step" th:value="${step}">
         <fieldset class="condition-section discover-question">
@@ -36,10 +36,11 @@
         </fieldset>
         <div class="form-actions">
             <!--/* 그림이나 상관없음·건너뛰기를 누르면 스크립트가 바로 제출하므로, 스크립트가 켜져 있으면 이 버튼은 숨긴다(discover-answer.js). */-->
-            <button type="submit" data-next-button th:text="${step + 1 < total ? '다음 질문' : '내 취향 확인하기'}">다음 질문</button>
-            <a class="button button-quiet" th:if="${!history.isEmpty() and step + 1 < total}" th:href="@{/travel/conditions/discover/result}">남은 질문 건너뛰고 결과 보기</a>
+            <button type="submit" data-next-button th:text="${step + 1 < total ? '다음 질문' : '취향 찾고 여행지 추천받기'}">다음 질문</button>
+            <a class="button button-quiet" th:if="${!history.isEmpty() and step + 1 < total}" th:href="@{/travel/conditions/discover/result}" data-discover-finish>남은 질문 건너뛰고 추천받기</a>
             <a class="button button-quiet" th:if="${history.isEmpty()}" th:href="@{/travel/conditions}">취향 찾기 없이 조건 입력하기</a>
         </div>
+        <p class="help" role="status" data-discover-status hidden>고른 답으로 이번 여행 취향을 정리하고 있어요. 몇 초 걸려요.</p>
     </form>
 
     <section class="condition-section" th:if="${!history.isEmpty()}">

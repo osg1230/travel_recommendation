@@ -2,7 +2,12 @@ package com.travel.travel_recommendation;
 
 import com.travel.travel_recommendation.controller.PreferenceDiscoveryController;
 import com.travel.travel_recommendation.dto.TravelConditionForm;
+import com.travel.travel_recommendation.service.OpenAiTasteClient;
 import com.travel.travel_recommendation.service.PreferenceDiscovery;
+import java.util.List;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import static org.mockito.ArgumentMatchers.*;
+import static org.mockito.Mockito.*;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -20,6 +25,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @AutoConfigureMockMvc
 class PreferenceDiscoveryControllerTests {
     @Autowired MockMvc mvc;
+    // 기본은 키가 없는 상태(configured=false)처럼 동작한다. AI 취향을 쓰는 테스트에서만 값을 정한다.
+    @MockitoBean OpenAiTasteClient tasteClient;
 
     /** 첫 질문을 SEASON으로 고정한 세션. 실제로는 시작 질문 중 무작위로 고른다. */
     private static MockHttpSession startingWithSeason() {
@@ -75,27 +82,51 @@ class PreferenceDiscoveryControllerTests {
         mvc.perform(post("/travel/conditions/discover").session(session).with(csrf())
             .param("question", "NIGHT").param("answer", "SKIP").param("step", "4"))
             .andExpect(redirectedUrl("/travel/conditions/discover/result"));
-        mvc.perform(get("/travel/conditions/discover/result").session(session)).andExpect(status().isOk())
+        mvc.perform(get("/travel/conditions/discover/result/detail").session(session)).andExpect(status().isOk())
             .andExpect(content().string(containsString("바다 · 3점")))
             .andExpect(content().string(containsString("고른 장면: 해수욕장에서 물놀이나 서핑하기")))
             .andExpect(model().attribute("preselected", contains("바다", "휴식", "체험·액티비티")));
     }
 
-    @Test void resultOffersDirectRecommendationWithGeneratedSentenceAndWeekend() throws Exception {
+    @Test void resultSendsGeneratedSentenceStraightToRecommendationOnce() throws Exception {
         var session = startingWithSeason();
         answer(session, 0, "SEASON", "A");
+        // 테스트 설정에는 AI 키가 없으므로 규칙으로 만든 문장을 바로 추천 요청으로 보낸다.
         var page = mvc.perform(get("/travel/conditions/discover/result").session(session)).andExpect(status().isOk())
+            .andExpect(view().name("travel/discover-go"))
             .andExpect(content().string(containsString("action=\"/travel/conditions/recommend\"")))
-            .andExpect(content().string(containsString("이 문장으로 바로 추천받기")))
+            .andExpect(content().string(containsString("data-auto-submit=\"true\"")))
+            .andExpect(model().attribute("taste", nullValue()))
             .andExpect(model().attribute("tripSentence", containsString("1박 2일로 국내 여행을 가고 싶어요. 바다, 체험·액티비티 위주로")))
             .andReturn();
         // 추천 요청이 받아들이도록 조건 입력과 같은 입력 토큰을 발급한다.
         assertThat(page.getResponse().getContentAsString()).contains((String) session.getAttribute("travelInputToken"));
         var saturday = (java.time.LocalDate) session.getAttribute(PreferenceDiscoveryController.WEEKEND_KEY);
         assertThat(saturday.getDayOfWeek()).isEqualTo(java.time.DayOfWeek.SATURDAY);
-        // 새로고침해도 같은 날짜를 쓴다.
-        mvc.perform(get("/travel/conditions/discover/result").session(session));
+        // 새로고침(추천 화면에서 뒤로 가기)하면 같은 날짜를 쓰고, 추천을 다시 자동으로 보내지 않는다.
+        mvc.perform(get("/travel/conditions/discover/result").session(session))
+            .andExpect(content().string(not(containsString("data-auto-submit=\""))));
         assertThat(session.getAttribute(PreferenceDiscoveryController.WEEKEND_KEY)).isEqualTo(saturday);
+        // 문장을 고치거나 조건을 직접 고르는 화면은 따로 연다.
+        mvc.perform(get("/travel/conditions/discover/result/detail").session(session)).andExpect(status().isOk())
+            .andExpect(content().string(containsString("이 문장으로 바로 추천받기")));
+    }
+
+    @Test void aiTasteIsShownAndBecomesTheSentenceWithServerChosenDate() throws Exception {
+        when(tasteClient.configured()).thenReturn(true);
+        when(tasteClient.taste(anyString())).thenReturn(new OpenAiTasteClient.Taste("물가에서 신나게 노는 여름 여행",
+            "시원한 물가에서 놀고 싶어요.", List.of("해수욕장 물놀이"), "해수욕장에서 물놀이하며 신나게 놀고 싶어요."));
+        var session = startingWithSeason();
+        answer(session, 0, "SEASON", "A");
+        mvc.perform(get("/travel/conditions/discover/result").session(session)).andExpect(status().isOk())
+            .andExpect(content().string(containsString("물가에서 신나게 노는 여름 여행")))
+            .andExpect(content().string(containsString("해수욕장 물놀이")))
+            .andExpect(model().attribute("tripSentence", allOf(containsString("1박 2일로 국내 여행을 가고 싶어요."),
+                org.hamcrest.Matchers.endsWith("해수욕장에서 물놀이하며 신나게 놀고 싶어요."))));
+        // AI에는 질문·두 보기·고른 답만 보낸다. 같은 답으로 다시 열면 AI를 다시 부르지 않는다.
+        verify(tasteClient).taste("1. 여름과 겨울 중 어느 쪽이 더 좋아요? (보기: 여름, 시원한 물가에서 신나게 놀기 / 겨울, 찬 공기 속에서 따뜻하게 쉬기) → 고른 답: 여름, 시원한 물가에서 신나게 놀기");
+        mvc.perform(get("/travel/conditions/discover/result").session(session));
+        verify(tasteClient, times(1)).taste(anyString());
     }
 
     @Test void forgedQuestionOptionOrOrderIsRejected() throws Exception {
@@ -115,7 +146,9 @@ class PreferenceDiscoveryControllerTests {
         var session = startingWithSeason();
         answer(session, 0, "SEASON", "SKIP");
         answer(session, 1, "PHOTO", "ANY");
+        // 취향이 없으면 바로 추천하지 않고 결과 화면에서 안내한다.
         mvc.perform(get("/travel/conditions/discover/result").session(session)).andExpect(status().isOk())
+            .andExpect(view().name("travel/discover-result"))
             .andExpect(content().string(containsString("도출된 취향이 없어요")))
             .andExpect(model().attribute("preselected", empty()));
         mvc.perform(post("/travel/conditions/discover/apply").session(session).with(csrf()))
