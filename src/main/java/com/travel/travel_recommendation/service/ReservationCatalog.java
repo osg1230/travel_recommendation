@@ -11,8 +11,9 @@ public final class ReservationCatalog {
 
     public record Entry(int maxPerUnit, String priceNote, String sourceUrl) {}
 
-    private static final String LODGING_NOTE =
-        "체험용 객실·가격이에요. 여기어때 2026-11-18(수) 1박·2인 판매가(2026-09-22 확인)를 기준가로 삼아 객실 종류별로 조정했고, 실제 객실·요금과 달라요.";
+    // 숙소 가격은 여기어때 2026-11-18(수) 1박·2인 판매가(2026-09-22 확인)를 기준가로 삼아 객실 종류별로 조정한 값이다.
+    // 실제 서비스처럼 쓰도록 화면에는 '체험용' 안내를 붙이지 않는다(2026-12-01 사용자 요청).
+    private static final String LODGING_NOTE = null;
 
     // 숙소의 객실당 최대 인원은 객실 종류(RoomType)가 정한다. 여기 값은 객실 종류가 없는 예전 수량 행에만 쓴다.
     private static final Map<String, Entry> ENTRIES = Map.of(
@@ -24,13 +25,11 @@ public final class ReservationCatalog {
         "R1_GJ_DONGGUNG", new Entry(1, "성인 개인 입장료예요(경주문화관광 입장료 안내 검색 결과, 2026-09-22 기준).",
             "https://www.gyeongju.go.kr/tour/page.do?mnu_uid=2378"));
 
-    /** 출처가 없는 수량 행(서버가 만든 숙소 객실 등)은 체험용 가격으로만 표시하고 객실당 2인으로 검증한다. */
+    /** 출처가 없는 수량 행(서버가 만든 숙소 객실 등)은 안내 문구 없이 객실당 2인으로 검증한다. */
     public static Entry of(String sourcePlaceId, String unit) {
         var entry = sourcePlaceId == null ? null : ENTRIES.get(sourcePlaceId);
         if (entry != null) return entry;
-        return "ROOM".equals(unit)
-            ? new Entry(2, "체험용 객실·가격이에요. 실제 객실·요금과 관계없어요.", null)
-            : new Entry(1, "체험용 가격이에요. 실제 입장료와 달라요.", null);
+        return "ROOM".equals(unit) ? new Entry(2, null, null) : new Entry(1, null, null);
     }
 
     /**

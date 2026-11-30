@@ -155,7 +155,7 @@ class VirtualReservationControllerTests {
             .andExpect(content().string(containsString("이용 시작 시각이 지나 취소·환불할 수 없어요.")))
             .andExpect(content().string(containsString("(이용 시작 시각 지남)")))
             .andExpect(content().string(not(containsString("취소하고 환불받기"))))
-            .andExpect(content().string(containsString("결제 실패 (테스트 결제에서 거절)")))
+            .andExpect(content().string(containsString("결제 실패 (카드사에서 승인 거절)")))
             .andExpect(content().string(not(containsString("TEST_DECLINED"))))
             .andExpect(content().string(containsString("확정 시각")))
             .andExpect(content().string(containsString("100,000원 × 1실 = 100,000원")));

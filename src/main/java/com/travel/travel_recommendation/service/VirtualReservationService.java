@@ -412,7 +412,7 @@ public class VirtualReservationService {
                 if("PENDING".equals(status)) {
                     var paid=payInTx(userId,id,requestKey,null,simulateDecline);
                     // 예외를 던지면 이 트랜잭션에서 만든 예약·수량 차감·결제 기록이 함께 취소된다.
-                    if(!"SUCCESS".equals(paid.status())) throw conflict("결제가 실패했어요(테스트). 예약은 만들어지지 않았어요. 다시 시도해 주세요.");
+                    if(!"SUCCESS".equals(paid.status())) throw conflict("결제가 실패했어요. 예약은 만들어지지 않았어요. 다시 시도해 주세요.");
                 }
                 return id;
             }));

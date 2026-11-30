@@ -107,16 +107,11 @@
                 + ' = ' + #numbers.formatInteger(s.amount, 1, 'COMMA') + '원'}"></dd>
         </dl>
         <p class="reserve-total"><span>금액</span><strong th:text="${#numbers.formatInteger(s.amount, 1, 'COMMA') + '원'}"></strong></p>
-        <p class="help" th:if="${reservation.stock != null}" th:text="${reservation.stock.priceNote}"></p>
+        <p class="help" th:if="${reservation.stock != null and reservation.stock.priceNote != null}" th:text="${reservation.stock.priceNote}"></p>
         <form id="pay-title" th:if="${reservation.payable()}" th:action="@{/my/reservations/{id}/pay(id=${s.id})}" method="post">
             <input type="hidden" name="idempotencyKey" th:value="${paymentKey}">
             <!--/* 화면에 보인 금액. 다른 탭에서 인원을 바꿔 금액이 달라졌으면 서버가 결제를 막는다. */-->
             <input type="hidden" name="expectedAmount" th:value="${s.amount}">
-            <fieldset>
-                <legend>테스트 결제 결과 (결제수단: 테스트 결제)</legend>
-                <label class="check-line"><input type="radio" name="outcome" value="approve" checked> 결제 성공</label>
-                <label class="check-line"><input type="radio" name="outcome" value="decline"> 결제 실패 (테스트)</label>
-            </fieldset>
             <button type="submit" th:text="${'결제 ' + #numbers.formatInteger(s.amount, 1, 'COMMA') + '원'}">결제</button>
         </form>
         <th:block th:if="${!reservation.payments.isEmpty()}">
