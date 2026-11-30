@@ -120,7 +120,7 @@
                 <label><input type="radio" th:field="*{includeNearby}" value="true"><span>주변 지역 포함</span></label>
                 <label><input type="radio" th:field="*{includeNearby}" value="false"><span>선택 지역 중심</span></label>
             </fieldset>
-            <p class="field-error" th:errors="*{includeNearby}"></p><p class="help" th:text="${'지원 여행지: ' + T(com.travel.travel_recommendation.service.NearbyRegionService).supportedNames()}"></p>
+            <p class="field-error" th:errors="*{includeNearby}"></p><p class="help" th:text="${'자동차는 모든 여행지에서 찾아요. 시외버스는 ' + T(com.travel.travel_recommendation.service.NearbyRegionService).supportedNames() + '에서만 찾아요.'}"></p>
         </section>
         <div class="form-actions"><button type="submit" th:text="${directFlow == true ? '수정한 조건으로 추천받기' : '이 조건으로 확정하기'}"></button></div>
     </form>

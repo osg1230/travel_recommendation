@@ -290,4 +290,13 @@ class PlaceDiscoveryIntegrationTests {
         assertThat(pool.attractions()).hasSize(2);
         assertThat(pool.attractions()).anyMatch(p->p.name().equals("조회 장소 1"));
     }
+    // 주변 지역(자동차)의 기준점: 지역별 관광지 좌표 평균을 SQL Server에서 그대로 계산하는지 본다(2026-12-01).
+    @Test void attractionCentersAreAveragedPerRegion() {
+        var region="테스트군"+UUID.randomUUID().toString().substring(0,6);
+        jdbc.update("INSERT INTO dbo.places(place_type,source_provider,source_place_id,place_name,region,latitude,longitude,is_active,verified_at,created_at,updated_at) VALUES ('ATTRACTION','KAKAO',?,N'가',?,36.0,129.0,1,SYSUTCDATETIME(),SYSUTCDATETIME(),SYSUTCDATETIME())",region+"-1",region);
+        jdbc.update("INSERT INTO dbo.places(place_type,source_provider,source_place_id,place_name,region,latitude,longitude,is_active,verified_at,created_at,updated_at) VALUES ('ATTRACTION','KAKAO',?,N'나',?,37.0,130.0,1,SYSUTCDATETIME(),SYSUTCDATETIME(),SYSUTCDATETIME())",region+"-2",region);
+        var row=places.findAttractionCenters().stream().filter(r->region.equals(r[0])).findFirst().orElseThrow();
+        assertThat(((Number)row[1]).doubleValue()).isCloseTo(36.5,within(0.0001));
+        assertThat(((Number)row[2]).doubleValue()).isCloseTo(129.5,within(0.0001));
+    }
 }
