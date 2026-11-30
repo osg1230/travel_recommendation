@@ -84,7 +84,7 @@
             <p class="help" th:if="${item.members != null and !item.members.empty()}" th:text="${item.members.text()}"></p>
             <p class="help" th:if="${conditions != null and conditions.includeNearby != null and conditions.includeNearby
                     and !T(com.travel.travel_recommendation.service.NearbyRegionService).supports(item.destination.name)}"
-               th:text="${'주변 지역 포함을 골랐지만 이 여행지는 주변 지역 추천을 아직 지원하지 않아요(지원: '
+               th:text="${'주변 지역 포함을 골랐어요. 이 여행지는 자동차로 가는 주변 지역만 찾을 수 있어요(시외버스 지원: '
                     + T(com.travel.travel_recommendation.service.NearbyRegionService).supportedNames() + ').'}"></p>
             <ul class="purpose-matches" th:if="${conditions != null and conditions.purposeSearch != null and !conditions.purposeSearch.placesIn(item.destination.placeId).isEmpty()}">
                 <li th:each="facility : ${conditions.purposeSearch.placesIn(item.destination.placeId)}">

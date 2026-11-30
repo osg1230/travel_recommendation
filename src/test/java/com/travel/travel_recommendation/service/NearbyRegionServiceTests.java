@@ -26,10 +26,11 @@ class NearbyRegionServiceTests {
         when(place.getSourceUrl()).thenReturn("https://tour.example.kr/"+id);
         return place;
     }
-    private Input input(Boolean includeNearby,Transport transport) {
-        var conditions=new ConfirmedTravelConditions("KEYWORD","","강릉",null,null,1,null,2,false,includeNearby,List.of(),"");
+    private Input input(Boolean includeNearby,Transport transport) { return input(includeNearby,transport,1); }
+    private Input input(Boolean includeNearby,Transport transport,int days) {
+        var conditions=new ConfirmedTravelConditions("KEYWORD","","강릉",null,null,days,null,2,false,includeNearby,List.of(),"");
         var pool=new PlaceCandidateView(UUID.randomUUID(),new DestinationCandidate(1L,"강릉","강원특별자치도 강릉시","소개","https://visitgangneung.net/",LocalDateTime.of(2026,9,1,0,0)),
-            1,false,List.of(),List.of(),List.of());
+            days,false,List.of(),List.of(),List.of());
         return new Input(pool.jobId(),pool,conditions,LocalTime.of(9,0),LocalTime.of(18,0),transport,90);
     }
     /** lastEnd에 마지막 활동이 끝나는 하루짜리 일정. */
@@ -71,14 +72,15 @@ class NearbyRegionServiceTests {
         assertThat(spare.reason()).contains("3시간");
     }
 
-    @Test void carKeepsRegionsWithinTwoHoursNearestFirstWithOfficialAttractionsOnly() {
+    @Test void carKeepsRegionsWithinTwoHoursNearestFirstWithOfficialAttractionsFirst() {
         var result=service.recommend(input(true,Transport.CAR),plan(LocalTime.of(17,30)));
         assertThat(result.decision()).isEqualTo("RECOMMENDED");
         assertThat(result.basis()).isEqualTo("CAR");
         assertThat(result.regions()).extracting(NearbyRegion::name).containsExactly("양양","속초");
         assertThat(result.regions()).extracting(NearbyRegion::minutes).containsExactly(39,60);
         var sokcho=result.regions().get(1);
-        assertThat(sokcho.attractions()).extracting(NearbyAttraction::name).containsExactly("속초해수욕장");
+        // 공식 관광지를 먼저, 모자라면 카카오 관광지로 채운다. 숙소는 넣지 않는다.
+        assertThat(sokcho.attractions()).extracting(NearbyAttraction::name).containsExactly("속초해수욕장","카카오 후보");
         assertThat(sokcho.route()).contains("강릉시외버스터미널","속초시외버스터미널");
         assertThat(result.notice()).isNull();
         verifyNoInteractions(buses);
@@ -148,6 +150,41 @@ class NearbyRegionServiceTests {
         assertThat(none.regions()).isEmpty();
     }
 
+    // 2026-12-01: 4일 이상 여행은 하루 빈 시간이 없어도 주변 지역을 권한다.
+    @Test void longTripRecommendsNearbyEvenWithoutSpareTime() {
+        var shortTrip=service.recommend(input(null,Transport.CAR,3),plan(LocalTime.of(17,0)));
+        assertThat(shortTrip.decision()).isEqualTo("NO_SPARE_TIME");
+        var longTrip=service.recommend(input(null,Transport.CAR,7),plan(LocalTime.of(17,0)));
+        assertThat(longTrip.decision()).isEqualTo("RECOMMENDED");
+        assertThat(longTrip.reason()).contains("여행 기간이 7일로 길어");
+    }
+
+    // 2026-12-01: 터미널이 없는 여행지도 자동차로는 관광지 좌표 평균을 기준점으로 주변 지역을 찾는다.
+    @Test void carWorksForDestinationsWithoutTerminalUsingAttractionCenters() {
+        var uljin=place(6,"DESTINATION","울진","경상북도 울진군","TOURAPI");
+        var yeongdeok=place(7,"DESTINATION","영덕","경상북도 영덕군","TOURAPI");
+        var jeju=place(8,"DESTINATION","제주","제주특별자치도","SYSTEM");
+        when(places.findDestinations()).thenReturn(List.of(uljin,yeongdeok,jeju));
+        when(places.findAttractionCenters()).thenReturn(List.<Object[]>of(
+            new Object[]{"경상북도 울진군",36.9131,129.3777},new Object[]{"경상북도 영덕군",36.4643,129.3911},new Object[]{"제주특별자치도",33.3979,126.5782}));
+        var crab=place(30,"ATTRACTION","강구항","경상북도 영덕군","KAKAO");
+        when(places.findLocalPlaces("경상북도 영덕군")).thenReturn(List.of(crab));
+        when(maps.travelTime(any(),any(),eq(Transport.CAR))).thenReturn(new KakaoMapClient.TravelTime(Transport.CAR,55*60,50000,Instant.now()));
+        var conditions=new ConfirmedTravelConditions("TEXT","","",null,null,7,null,2,true,null,List.of(),"");
+        var pool=new PlaceCandidateView(UUID.randomUUID(),new DestinationCandidate(6L,"울진","경상북도 울진군","소개","https://example.kr/",LocalDateTime.of(2026,9,1,0,0)),
+            7,true,List.of(),List.of(),List.of());
+        var result=service.recommend(new Input(pool.jobId(),pool,conditions,LocalTime.of(9,0),LocalTime.of(18,0),Transport.CAR,90),plan(LocalTime.of(17,0)));
+        assertThat(result.decision()).isEqualTo("RECOMMENDED");
+        // 제주는 직선거리 150km를 넘어 길찾기를 부르지 않는다.
+        assertThat(result.regions()).extracting(NearbyRegion::name).containsExactly("영덕");
+        assertThat(result.regions().getFirst().route()).contains("울진 관광지 중심","영덕 관광지 중심");
+        assertThat(result.regions().getFirst().attractions()).extracting(NearbyAttraction::name).containsExactly("강구항");
+        verify(maps,times(1)).travelTime(any(),any(),any());
+        // 시외버스는 지금처럼 터미널이 있는 여행지에서만 찾는다.
+        var bus=service.recommend(new Input(pool.jobId(),pool,conditions,LocalTime.of(9,0),LocalTime.of(18,0),Transport.PUBLIC_TRANSIT,90),plan(LocalTime.of(17,0)));
+        assertThat(bus.decision()).isEqualTo("UNSUPPORTED");
+    }
+
     @Test void straightDistanceKeepsNeighborsAndDropsFarRegions() {
         var t=NearbyRegionService.TERMINALS;
         assertThat(NearbyRegionService.straightKilometers(t.get("강릉"),t.get("속초"))).isBetween(45.0,60.0);
@@ -160,6 +197,12 @@ class NearbyRegionServiceTests {
     @Test void spareMinutesUsesLargestGapBeforeDayEnd() {
         assertThat(NearbyRegionService.spareMinutes(input(null,Transport.CAR),plan(LocalTime.of(13,45)))).isEqualTo(255);
         assertThat(NearbyRegionService.spareMinutes(input(null,Transport.CAR),plan(LocalTime.of(18,0)))).isZero();
+        // 숙소 복귀·저녁 식사는 관광이 아니므로 빈 시간 계산에서 뺀다(전에는 이것 때문에 숙박 여행이 늘 0분이었다).
+        var visit=new Item("VISIT",10L,"경포대",LocalTime.of(9,0),LocalTime.of(14,30),"","","",null,null);
+        var stay=new Item("STAY",11L,"숙소",LocalTime.of(15,0),LocalTime.of(15,30),"","","",null,null);
+        var dinner=new Item("MEAL",12L,"식당",LocalTime.of(18,30),LocalTime.of(19,30),"","","",null,null);
+        var withDinner=new Result("강릉",List.of(new Day(1,null,List.of(visit,stay,dinner))),Transport.CAR,Instant.now());
+        assertThat(NearbyRegionService.spareMinutes(input(null,Transport.CAR),withDinner)).isEqualTo(210);
     }
 
     @Test void supportedDestinationsAreListedForScreens() {

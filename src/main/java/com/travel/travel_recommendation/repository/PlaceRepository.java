@@ -22,6 +22,11 @@ public interface PlaceRepository extends Repository<Place,Long> {
     // 즐겨찾기 목록처럼 여러 장소를 한 번에 읽을 때 사용한다.
     List<Place> findByIdIn(java.util.Collection<Long> ids);
 
+    /** 지역별 관광지 좌표의 평균(지역, 위도, 경도). 터미널이 없는 여행지의 자동차 이동시간을 잴 기준점으로 쓴다. */
+    @Query("select p.region, avg(p.latitude), avg(p.longitude) from Place p where p.active=true "
+        + "and p.placeType='ATTRACTION' and p.latitude is not null and p.longitude is not null group by p.region")
+    List<Object[]> findAttractionCenters();
+
     @Query("select p from Place p where p.active=true and p.region=:region "
         + "and p.placeType in ('ATTRACTION','ACCOMMODATION','RESTAURANT') order by p.name,p.id")
     List<Place> findLocalPlaces(String region);
