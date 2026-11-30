@@ -32,7 +32,7 @@
 <option value="false" th:selected="${values.accommodationNeeded == false}">숙소는 따로 정할게요</option></select></p>
 <p th:if="${options.conditions.startDate == null}"><label for="startDate">출발일 (선택)</label>
 <input id="startDate" name="startDate" type="date" th:min="${@timeText.today()}" th:value="${values.startDate}"></p>
-<p class="help" th:if="${options.conditions.startDate == null}">출발일이 없으면 저장할 수 없는 초안만 만들어져요.</p>
+<p class="help" th:if="${options.conditions.startDate == null}">출발일이 없으면 관광지 휴무일을 확인하지 못하고, 저장할 수 없는 초안만 만들어져요.</p>
 </section>
 <div class="condition-section">
 <h2>하루 시간</h2>

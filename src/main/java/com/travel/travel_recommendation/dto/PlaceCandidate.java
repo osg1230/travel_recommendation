@@ -21,6 +21,11 @@ public record PlaceCandidate(Long placeId, String name, String address, String s
         this(id,name,address,subtype,description,sourceUrl,mapUrl,verifiedAt,null,null,"SYSTEM");
     }
 
+    /** 운영정보만 바꾼 같은 장소. 일정 작업이 시작되기 전에 새로 조회한 운영정보를 붙일 때 쓴다. */
+    public PlaceCandidate withOperatingInfo(PlaceOperatingInfo info) {
+        return new PlaceCandidate(placeId,name,address,subtype,description,sourceUrl,mapSearchUrl,verifiedAt,longitude,latitude,sourceProvider,info,popular);
+    }
+
     /** 화면용 분류 이름. 카카오 분류(예: "여행 > 관광,명소 > 해수욕장,해변")는 마지막 단계만 "해수욕장·해변"처럼 보여 준다. */
     public String subtypeLabel() {
         if (subtype == null || subtype.isBlank()) return "";
