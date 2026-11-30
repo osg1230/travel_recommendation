@@ -12,6 +12,8 @@
     const button = form.querySelector('[data-pay-button]');
     const rows = form.querySelectorAll('[data-sum-row]');
     const won = n => n.toLocaleString('ko-KR') + '원';
+    // 연박이면 1박 가격 × 객실 수 × 박 수다(서버도 날짜별 가격을 더해 다시 계산한다).
+    const nights = Math.max(1, Number(form.dataset.nights) || 1);
     const show = visible => rows.forEach(row => { row.hidden = !visible; });
 
     const update = () => {
@@ -27,9 +29,9 @@
             party.max = rooms * perRoom;
             guide.textContent = '고른 객실은 1실에 최대 ' + perRoom + '명이라, 지금 객실 수로는 최대 ' + party.max
                 + '명까지 예약할 수 있어요. 인원이 더 많으면 객실 수를 늘려 주세요.';
-            amount = price * rooms;
-            choice.textContent = room.dataset.name + ' ' + rooms + '실 · ' + people + '명';
-            preview.textContent = won(price) + ' × ' + rooms + '실';
+            amount = price * rooms * nights;
+            choice.textContent = room.dataset.name + ' ' + rooms + '실 · ' + people + '명' + (nights > 1 ? ' · ' + nights + '박' : '');
+            preview.textContent = won(price) + ' × ' + rooms + '실' + (nights > 1 ? ' × ' + nights + '박' : '');
         } else {
             // 관광시설: 1명 가격 × 인원
             const price = Number(form.dataset.unitPrice);

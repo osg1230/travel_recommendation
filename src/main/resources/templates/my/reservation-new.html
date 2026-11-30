@@ -27,18 +27,21 @@
     </section>
     <!--/* 왼쪽에서 고르고 오른쪽에서 금액을 확인해 결제한다. 예약과 결제는 한 번에 처리되고, 결제가 실패하면 예약도 만들어지지 않는다.
          data-unit-price(관광시설 1명 가격)와 객실의 data-price·data-max-people은 reservation-form.js가 금액과 인원 최대값을 맞추는 데 쓴다. */-->
-    <form th:unless="${soldOut}" class="reserve-layout" th:action="@{/my/reservations}" method="post" data-reservation-form th:data-unit-price="${stock.unitPrice}">
+    <form th:unless="${soldOut}" class="reserve-layout" th:action="@{/my/reservations}" method="post" data-reservation-form
+          th:data-unit-price="${stock.unitPrice}" th:data-nights="${nights}">
         <input type="hidden" name="stockId" th:unless="${stock.room()}" th:value="${stock.stockId}">
         <input type="hidden" name="itineraryId" th:if="${itineraryId != null}" th:value="${itineraryId}">
         <input type="hidden" name="requestKey" th:value="${requestKey}">
+        <!--/* 연박: 저장한 일정에서 같은 숙소에 이어서 묵는 날 수. 예약 1건으로 모든 날의 객실을 함께 잡는다. */-->
+        <input type="hidden" name="nights" th:value="${nights}">
 
         <div class="condition-section">
             <!--/* 이용 날짜는 저장한 일정의 날짜로 정해져 있어 여기서 바꾸지 않는다. */-->
             <section class="reserve-step">
                 <h2>이용 날짜</h2>
-                <p class="reserve-date" th:text="${'이용 ' + #temporals.format(stock.usageStart, 'yyyy-MM-dd HH:mm') + ' ~ ' + #temporals.format(stock.usageEnd, 'yyyy-MM-dd HH:mm')
-                    + (stock.room() ? ' (1박, 입실~퇴실)' : ' (하루 이용)')}"></p>
-                <p class="help">저장한 일정의 날짜예요.</p>
+                <p class="reserve-date" th:text="${'이용 ' + #temporals.format(stock.usageStart, 'yyyy-MM-dd HH:mm') + ' ~ ' + #temporals.format(checkOut, 'yyyy-MM-dd HH:mm')
+                    + (stock.room() ? ' (' + nights + '박, 입실~퇴실)' : ' (하루 이용)')}"></p>
+                <p class="help" th:text="${nights > 1 ? '저장한 일정에서 이 숙소에 묵는 ' + nights + '박을 한 번에 예약해요.' : '저장한 일정의 날짜예요.'}">저장한 일정의 날짜예요.</p>
                 <!--/* 숙소는 객실 종류마다 남은 수량·가격이 달라 아래 '객실 종류'에서 보여 준다. */-->
                 <th:block th:unless="${stock.room()}">
                 <p class="help" th:text="${'남은 수량 ' + stock.remaining + '명 / 전체 ' + stock.total}"></p>
@@ -56,7 +59,8 @@
                            th:checked="${room.stockId == stock.stockId and room.remaining > 0}" th:disabled="${room.remaining == 0}">
                     <span class="room-name">
                         <strong th:text="${room.roomTypeName != null ? room.roomTypeName : '기본 객실'}"></strong>
-                        <span class="help" th:text="${'최대 ' + room.maxPerUnit + '명 · ' + (room.remaining == 0 ? '매진' : '남은 객실 ' + room.remaining + '실')}"></span>
+                        <span class="help" th:text="${'최대 ' + room.maxPerUnit + '명 · ' + (room.remaining == 0 ? '매진' : '남은 객실 ' + room.remaining + '실')
+                            + (nights > 1 ? ' (' + nights + '박 모두)' : '')}"></span>
                     </span>
                     <span class="room-price" th:text="${#numbers.formatInteger(room.unitPrice, 1, 'COMMA') + '원 / 1박'}"></span>
                 </label>
@@ -95,7 +99,8 @@
         <aside class="condition-section reserve-summary" aria-labelledby="summary-title">
             <h2 id="summary-title">예약·결제</h2>
             <dl class="reserve-facts">
-                <dt>이용</dt><dd th:text="${#temporals.format(stock.usageStart, 'MM.dd HH:mm') + ' ~ ' + #temporals.format(stock.usageEnd, 'MM.dd HH:mm')}"></dd>
+                <dt>이용</dt><dd th:text="${#temporals.format(stock.usageStart, 'MM.dd HH:mm') + ' ~ ' + #temporals.format(checkOut, 'MM.dd HH:mm')
+                    + (nights > 1 ? ' · ' + nights + '박' : '')}"></dd>
                 <dt data-sum-row hidden>내용</dt><dd data-sum-row data-sum-choice hidden></dd>
                 <dt data-sum-row hidden>계산</dt><dd data-sum-row data-price-preview aria-live="polite" hidden></dd>
             </dl>

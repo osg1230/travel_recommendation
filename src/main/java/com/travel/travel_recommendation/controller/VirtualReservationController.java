@@ -50,6 +50,7 @@ public class VirtualReservationController {
     @GetMapping("/new")
     String form(@RequestParam long stockId, @RequestParam(required=false) Long itineraryId,
                 @RequestParam(required=false) @DateTimeFormat(iso=DateTimeFormat.ISO.DATE) LocalDate date,
+                @RequestParam(defaultValue="1") int nights,
                 Principal principal, HttpServletResponse response, Model model, RedirectAttributes redirect) {
         response.setHeader("Cache-Control","no-store");
         var service=service();
@@ -66,8 +67,12 @@ public class VirtualReservationController {
             stock=service.stockForBooking(other.get().stockId(),itineraryId,principal.getName());
         }
         model.addAttribute("stock",stock);
-        // 숙소는 객실 종류를 고를 수 있게 그 날짜의 객실 목록을 함께 보여 준다.
-        model.addAttribute("rooms",stock.room()?service.roomsForBooking(stock,itineraryId):List.of());
+        // 연박: 이 일정에서 같은 숙소에 이어서 묵는 날만큼 한 번에 예약한다. 주소의 nights가 일정보다 길면 일정에 맞춰 줄인다.
+        int stayNights=service.bookableNights(stock,itineraryId,nights);
+        model.addAttribute("nights",stayNights);
+        model.addAttribute("checkOut",stock.usageStart().toLocalDate().plusDays(stayNights).atTime(stock.usageEnd().toLocalTime()));
+        // 숙소는 객실 종류를 고를 수 있게 그 날짜의 객실 목록을 함께 보여 준다(연박이면 남은 객실은 가장 적은 날 기준).
+        model.addAttribute("rooms",stock.room()?service.roomsForBooking(stock,itineraryId,stayNights):List.of());
         model.addAttribute("itineraryId",itineraryId);
         // 뒤로 가기나 다른 탭으로 같은 장소·날짜를 다시 신청하는 경우를 알려 준다. 객실을 더 잡을 수도 있어 막지는 않는다.
         model.addAttribute("existingReservationId",
@@ -86,11 +91,11 @@ public class VirtualReservationController {
     String reserve(@RequestParam long stockId, @RequestParam(required=false) Long itineraryId,
                    @RequestParam(required=false) Integer quantity, @RequestParam(required=false) Integer partySize,
                    @RequestParam(required=false) UUID requestKey, @RequestParam(defaultValue="approve") String outcome,
-                   Principal principal, RedirectAttributes redirect) {
+                   @RequestParam(defaultValue="1") int nights, Principal principal, RedirectAttributes redirect) {
         int people=partySize==null?0:partySize;
         int units=quantity==null?people:quantity;
         try {
-            long id=service().reserveAndPay(principal.getName(),stockId,itineraryId,units,people,requestKey,"decline".equals(outcome));
+            long id=service().reserveAndPay(principal.getName(),stockId,itineraryId,units,people,nights,requestKey,"decline".equals(outcome));
             redirect.addFlashAttribute("savedMessage","결제가 완료돼 예약이 확정됐어요.");
             return "redirect:/my/reservations/"+id;
         } catch(ResponseStatusException rejected) {
@@ -99,7 +104,7 @@ public class VirtualReservationController {
             redirect.addFlashAttribute("reserveError",rejected.getReason());
             if(quantity!=null) redirect.addFlashAttribute("quantityInput",quantity);
             if(partySize!=null) redirect.addFlashAttribute("partySizeInput",partySize);
-            return "redirect:"+formUrl(stockId,itineraryId);
+            return "redirect:"+formUrl(stockId,itineraryId,nights);
         }
     }
 
@@ -192,8 +197,11 @@ public class VirtualReservationController {
         return rejected.getStatusCode()==HttpStatus.BAD_REQUEST || rejected.getStatusCode()==HttpStatus.CONFLICT;
     }
 
-    private static String formUrl(long stockId, Long itineraryId) {
-        return "/my/reservations/new?stockId="+stockId+(itineraryId==null?"":"&itineraryId="+itineraryId);
+    private static String formUrl(long stockId, Long itineraryId) { return formUrl(stockId,itineraryId,1); }
+
+    /** 연박(nights>1)이면 신청 화면에서 같은 일수를 다시 보여 주도록 주소에 붙인다. */
+    private static String formUrl(long stockId, Long itineraryId, int nights) {
+        return "/my/reservations/new?stockId="+stockId+(itineraryId==null?"":"&itineraryId="+itineraryId)+(nights>1?"&nights="+nights:"");
     }
 
     private static final Pattern RESERVATION_ACTION=Pattern.compile("^/my/reservations/(\\d+)/(pay|change|cancel)$");
@@ -207,7 +215,9 @@ public class VirtualReservationController {
         var action=RESERVATION_ACTION.matcher(path);
         if(action.matches()) return "/my/reservations/"+action.group(1);
         Long stockId=number(request.getParameter("stockId")), itineraryId=number(request.getParameter("itineraryId"));
-        if(path.equals("/my/reservations") && "POST".equals(request.getMethod()) && stockId!=null) return formUrl(stockId,itineraryId);
+        Long nights=number(request.getParameter("nights"));
+        if(path.equals("/my/reservations") && "POST".equals(request.getMethod()) && stockId!=null)
+            return formUrl(stockId,itineraryId,nights==null?1:nights.intValue());
         if(path.equals("/my/reservations/new")) return itineraryId==null?"/my/itineraries":"/my/itineraries/"+itineraryId;
         return null;
     }

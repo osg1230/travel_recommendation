@@ -81,8 +81,11 @@ public class VirtualReservationService {
         failureTx.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW); failureTx.setTimeout(5);
     }
 
+    /** stockId는 입실일(관광시설은 이용일)의 수량 행, nights는 숙박 일수다(관광시설은 1). */
     private record Row(Long id, Long userId, Long stockId, Long itineraryId, int quantity, int partySize,
-                       BigDecimal amount, String status, boolean paymentRequired) {}
+                       BigDecimal amount, String status, boolean paymentRequired, int nights) {}
+    /** 예약 1건으로 잡을 수 있는 최대 숙박 일수(SQL 021의 CHECK와 같다). */
+    public static final int MAX_NIGHTS = 30;
     private record Change(int before, int after) {}
 
     // ───────────── 조회 ─────────────
@@ -129,17 +132,33 @@ public class VirtualReservationService {
             if(!matched) created|=ensureTickets((Long)visit[1],(LocalDate)visit[2]);
         }
         var rows=created?matchingStock(userId,itineraryId):found;
-        var result=new ArrayList<Bookable>();
+        var grouped=new ArrayList<Bookable>();
         for(var r:rows) {
             var stock=stock((Long)r[2]).orElseThrow();
-            // 숙소는 어느 객실 종류로 예약했든 같은 숙소·같은 날짜의 예약을 '내 예약'으로 본다.
+            // 같은 숙소에 이어서 묵는 날은 하나로 묶어 '12.17~12.23 · 6박'처럼 한 번에 예약하게 한다(2026-12-01).
+            if(!grouped.isEmpty()) {
+                var last=grouped.getLast();
+                if(stock.room() && last.stock().room() && last.stock().placeId().equals(stock.placeId())
+                        && Objects.equals(last.stock().roomType(),stock.roomType())
+                        && last.lastNight().plusDays(1).equals(stock.usageStart().toLocalDate())) {
+                    grouped.set(grouped.size()-1,last.withNights(last.nights()+1));
+                    continue;
+                }
+            }
+            grouped.add(new Bookable((Integer)r[0],(Long)r[3],"STAY".equals(r[1])?"숙박":"관광",stock,null,1));
+        }
+        var result=new ArrayList<Bookable>();
+        for(var b:grouped) {
+            // 숙소는 어느 객실 종류로 예약했든, 묶은 날짜와 하루라도 겹치는 같은 숙소 예약을 '내 예약'으로 본다.
             Long active=jdbc.query("""
                 SELECT TOP 1 r.reservation_id FROM dbo.virtual_reservations r
                 JOIN dbo.reservation_stock s ON s.stock_id=r.stock_id
-                WHERE r.user_id=? AND r.itinerary_id=? AND r.status<>'CANCELED' AND s.place_id=? AND CAST(s.usage_start_at AS DATE)=?
+                WHERE r.user_id=? AND r.itinerary_id=? AND r.status<>'CANCELED' AND s.place_id=?
+                  AND CAST(s.usage_start_at AS DATE)<=? AND DATEADD(DAY,r.nights-1,CAST(s.usage_start_at AS DATE))>=?
                 ORDER BY r.reservation_id DESC""",
-                (rs,n)->rs.getLong(1),userId,itineraryId,stock.placeId(),stock.usageStart().toLocalDate()).stream().findFirst().orElse(null);
-            result.add(new Bookable((Integer)r[0],(Long)r[3],"STAY".equals(r[1])?"숙박":"관광",stock,active));
+                (rs,n)->rs.getLong(1),userId,itineraryId,b.stock().placeId(),b.lastNight(),b.stock().usageStart().toLocalDate())
+                .stream().findFirst().orElse(null);
+            result.add(new Bookable(b.dayNo(),b.itemPlaceId(),b.itemTypeName(),b.stock(),active,b.nights()));
         }
         return result;
     }
@@ -288,6 +307,42 @@ public class VirtualReservationService {
         return existingRooms(stock.placeId(),date);
     }
 
+    /**
+     * 예약 신청 화면에서 연박으로 잡을 숙박 일수. 입실일부터 이 일정에서 같은 숙소에 이어서 묵는 날만 세고,
+     * 요청한 일수(최대 MAX_NIGHTS)를 넘지 않는다. 관광시설은 늘 1이다.
+     */
+    @Transactional(readOnly=true,timeout=10)
+    public int bookableNights(Stock stock, Long itineraryId, int requested) {
+        if(!stock.room()) return 1;
+        int limit=Math.min(Math.max(requested,1),MAX_NIGHTS), nights=1;
+        while(nights<limit && inItinerary(itineraryId,stock.placeId(),stock.usageStart().toLocalDate().plusDays(nights))) nights++;
+        return nights;
+    }
+
+    /**
+     * 연박 예약 신청 화면의 객실 종류 선택지. 이어지는 날짜의 객실 수량도 만든 뒤,
+     * 남은 객실은 숙박하는 날 중 가장 적은 날의 수로 보여 준다(한 날이라도 없으면 그 종류는 예약할 수 없다).
+     */
+    @Transactional(timeout=10)
+    public List<Stock> roomsForBooking(Stock stock, Long itineraryId, int nights) {
+        var rooms=roomsForBooking(stock,itineraryId);
+        if(nights<=1) return rooms;
+        for(int day=1;day<nights;day++) {
+            LocalDate date=stock.usageStart().toLocalDate().plusDays(day);
+            if(inItinerary(itineraryId,stock.placeId(),date)) ensureRooms(stock.placeId(),date,null);
+        }
+        var result=new ArrayList<Stock>();
+        for(var room:rooms) {
+            int fewest;
+            try { fewest=nightRows(room,nights).stream().mapToInt(Stock::remaining).min().orElse(0); }
+            catch(ResponseStatusException missing) { fewest=0; }
+            result.add(new Stock(room.stockId(),room.placeId(),room.placeName(),room.placeType(),room.address(),room.usageStart(),room.usageEnd(),
+                room.total(),Math.min(fewest,room.remaining()),room.unitPrice(),room.unit(),room.maxPerUnit(),room.priceNote(),room.priceSourceUrl(),
+                room.roomType(),room.roomTypeName()));
+        }
+        return result;
+    }
+
     private static Optional<Stock> sameRoomType(List<Stock> rooms, Stock current) {
         return rooms.stream().filter(s->Objects.equals(s.roomType(),current.roomType())).findFirst().or(()->rooms.stream().findFirst());
     }
@@ -308,8 +363,9 @@ public class VirtualReservationService {
         return jdbc.query("""
             SELECT TOP 1 r.reservation_id FROM dbo.virtual_reservations r
             JOIN dbo.reservation_stock s ON s.stock_id=r.stock_id
-            WHERE r.user_id=? AND r.status<>'CANCELED' AND s.place_id=? AND CAST(s.usage_start_at AS DATE)=?
-            ORDER BY r.reservation_id DESC""",(rs,n)->rs.getLong(1),userId,placeId,date).stream().findFirst();
+            WHERE r.user_id=? AND r.status<>'CANCELED' AND s.place_id=?
+              AND CAST(s.usage_start_at AS DATE)<=? AND DATEADD(DAY,r.nights-1,CAST(s.usage_start_at AS DATE))>=?
+            ORDER BY r.reservation_id DESC""",(rs,n)->rs.getLong(1),userId,placeId,date,date).stream().findFirst();
     }
 
     /**
@@ -321,9 +377,10 @@ public class VirtualReservationService {
         Long userId=member(loginId);
         // 지금 일정 항목과 맞는 '장소|날짜'. 이 목록에 있는 예약은 일정표의 '내 예약 보기'로 이미 이어진다.
         var matched=new HashSet<String>();
-        for(var b:bookables) matched.add(b.stock().placeId()+"|"+b.stock().usageStart().toLocalDate());
+        for(var b:bookables)
+            for(int day=0;day<b.nights();day++) matched.add(b.stock().placeId()+"|"+b.stock().usageStart().toLocalDate().plusDays(day));
         var rows=jdbc.query("""
-            SELECT r.reservation_id, r.booking_snapshot_json, r.quantity, r.party_size, r.expected_amount, r.status, r.created_at,
+            SELECT r.reservation_id, r.booking_snapshot_json, r.quantity, r.party_size, r.expected_amount, r.status, r.created_at, r.nights,
                    (SELECT TOP 1 v.status FROM dbo.virtual_payments v WHERE v.reservation_id=r.reservation_id ORDER BY v.payment_id DESC) pay,
                    s.place_id, CAST(s.usage_start_at AS DATE) usage_date
             FROM dbo.virtual_reservations r JOIN dbo.reservation_stock s ON s.stock_id=r.stock_id
@@ -345,7 +402,7 @@ public class VirtualReservationService {
     public List<Summary> mine(String loginId) {
         Long userId=member(loginId);
         return jdbc.query("""
-            SELECT r.reservation_id, r.booking_snapshot_json, r.quantity, r.party_size, r.expected_amount, r.status, r.created_at,
+            SELECT r.reservation_id, r.booking_snapshot_json, r.quantity, r.party_size, r.expected_amount, r.status, r.created_at, r.nights,
                    (SELECT TOP 1 v.status FROM dbo.virtual_payments v WHERE v.reservation_id=r.reservation_id ORDER BY v.payment_id DESC) pay
             FROM dbo.virtual_reservations r WHERE r.user_id=? ORDER BY r.created_at DESC, r.reservation_id DESC""",
             (rs,n)->summary(rs),userId);
@@ -355,7 +412,7 @@ public class VirtualReservationService {
     public Detail detail(Long reservationId, String loginId) {
         Long userId=member(loginId);
         var list=jdbc.query("""
-            SELECT r.reservation_id, r.booking_snapshot_json, r.quantity, r.party_size, r.expected_amount, r.status, r.created_at,
+            SELECT r.reservation_id, r.booking_snapshot_json, r.quantity, r.party_size, r.expected_amount, r.status, r.created_at, r.nights,
                    (SELECT TOP 1 v.status FROM dbo.virtual_payments v WHERE v.reservation_id=r.reservation_id ORDER BY v.payment_id DESC) pay,
                    r.itinerary_id, r.payment_required, r.stock_id, r.canceled_at
             FROM dbo.virtual_reservations r WHERE r.reservation_id=? AND r.user_id=?""",
@@ -384,11 +441,16 @@ public class VirtualReservationService {
      * 내 저장 일정(itineraryId, 필수)에 있는 장소만 예약한다. 남은 수량이 부족하면 409로 거절하며 아무것도 저장하지 않는다.
      */
     public long reserve(String loginId, Long stockId, Long itineraryId, int quantity, int partySize, UUID requestKey) {
+        return reserve(loginId,stockId,itineraryId,quantity,partySize,1,requestKey);
+    }
+
+    /** nights: 숙박 일수. 입실일(stockId)부터 이어지는 날짜의 같은 객실을 함께 잡는다(관광시설은 1). */
+    public long reserve(String loginId, Long stockId, Long itineraryId, int quantity, int partySize, int nights, UUID requestKey) {
         Long userId=member(loginId);
         if(requestKey==null) throw bad("예약 요청 정보가 없어요. 예약 화면을 다시 열어 주세요.");
         try {
             return guarded("RESERVATION",null,"RESERVATION_CREATE",
-                ()->tx.execute(s->createInTx(userId,stockId,itineraryId,quantity,partySize,requestKey)));
+                ()->tx.execute(s->createInTx(userId,stockId,itineraryId,quantity,partySize,nights,requestKey)));
         } catch(DuplicateKeyException sameKey) {
             // 동시에 온 같은 요청이다. 이쪽 차감은 롤백됐고, 먼저 커밋된 예약을 돌려준다.
             return tx.execute(s->existingByRequestKey(userId,requestKey)
@@ -403,11 +465,17 @@ public class VirtualReservationService {
      * 금액이 0원이라 결제가 필요 없는 예약은 신청만으로 확정된다.
      */
     public long reserveAndPay(String loginId, Long stockId, Long itineraryId, int quantity, int partySize, UUID requestKey, boolean simulateDecline) {
+        return reserveAndPay(loginId,stockId,itineraryId,quantity,partySize,1,requestKey,simulateDecline);
+    }
+
+    /** 연박 예약도 예약 1건·결제 1건이다. 금액은 날짜별 1박 가격의 합 × 객실 수다. */
+    public long reserveAndPay(String loginId, Long stockId, Long itineraryId, int quantity, int partySize, int nights,
+                              UUID requestKey, boolean simulateDecline) {
         Long userId=member(loginId);
         if(requestKey==null) throw bad("예약 요청 정보가 없어요. 예약 화면을 다시 열어 주세요.");
         try {
             return guarded("RESERVATION",null,"RESERVATION_CREATE",()->tx.execute(s->{
-                long id=createInTx(userId,stockId,itineraryId,quantity,partySize,requestKey);
+                long id=createInTx(userId,stockId,itineraryId,quantity,partySize,nights,requestKey);
                 String status=jdbc.queryForObject("SELECT status FROM dbo.virtual_reservations WHERE reservation_id=?",String.class,id);
                 if("PENDING".equals(status)) {
                     var paid=payInTx(userId,id,requestKey,null,simulateDecline);
@@ -428,7 +496,7 @@ public class VirtualReservationService {
     /** 결제 대기 예약은 마지막으로 바꾼 지 이만큼 지나면 취소하고 수량을 되돌린다(expirePending). */
     public static final int PENDING_EXPIRE_MINUTES = 30;
 
-    private long createInTx(Long userId, Long stockId, Long itineraryId, int quantity, int partySize, UUID requestKey) {
+    private long createInTx(Long userId, Long stockId, Long itineraryId, int quantity, int partySize, int nights, UUID requestKey) {
         var existing=existingByRequestKey(userId,requestKey);
         if(existing.isPresent()) return existing.get();
         // 같은 회원의 동시 신청이 개수 확인을 함께 통과하지 않게 회원 행을 먼저 잠근다(수량 잠금보다 앞이라 순서가 늘 같다).
@@ -439,16 +507,31 @@ public class VirtualReservationService {
         var stock=bookableStock(stockId);
         requireItinerary(userId,itineraryId,stock.placeId());
         validate(stock,quantity,partySize);
-        var change=take(stockId,quantity);
-        BigDecimal amount=stock.unitPrice().multiply(BigDecimal.valueOf(quantity));
+        if(stock.room() ? nights<1 || nights>MAX_NIGHTS : nights!=1)
+            throw bad(stock.room()?"숙박은 1~"+MAX_NIGHTS+"박까지 예약할 수 있어요.":"관광시설은 하루씩 예약해요.");
+        // 2박째부터는 이 일정의 숙박 날짜여야 한다. 그 날짜 객실 수량이 아직 없으면 만든다.
+        for(int day=1;day<nights;day++) {
+            LocalDate date=stock.usageStart().toLocalDate().plusDays(day);
+            if(!inItinerary(itineraryId,stock.placeId(),date))
+                throw bad(date+"은 이 일정에서 이 숙소에 묵는 날이 아니에요. 일정에 있는 숙박 날짜만 이어서 예약할 수 있어요.");
+            ensureRooms(stock.placeId(),date,null);
+        }
+        var nightStocks=nightRows(stock,nights);
+        // 날짜마다 같은 객실 수를 잡는다. 한 날짜라도 모자라면 전체를 되돌린다(같은 트랜잭션).
+        var changes=new LinkedHashMap<Stock,Change>();
+        for(var night:byStockId(nightStocks)) changes.put(night,take(night.stockId(),quantity));
+        BigDecimal amount=priceOf(nightStocks).multiply(BigDecimal.valueOf(quantity));
         boolean paymentRequired=amount.signum()>0;
         String status=paymentRequired?"PENDING":"CONFIRMED";
         Long id=jdbc.queryForObject("""
             INSERT INTO dbo.virtual_reservations(user_id, stock_id, itinerary_id, request_key, quantity, party_size,
-                   expected_amount, status, payment_required, booking_snapshot_json)
-            OUTPUT inserted.reservation_id VALUES (?,?,?,?,?,?,?,?,?,?)""",Long.class,
-            userId,stockId,itineraryId,requestKey.toString(),quantity,partySize,amount,status,paymentRequired,snapshot(stock));
-        log(id,stockId,UUID.randomUUID(),"CREATE",change,null,status,"예약 신청");
+                   expected_amount, status, payment_required, booking_snapshot_json, nights)
+            OUTPUT inserted.reservation_id VALUES (?,?,?,?,?,?,?,?,?,?,?)""",Long.class,
+            userId,stockId,itineraryId,requestKey.toString(),quantity,partySize,amount,status,paymentRequired,snapshot(nightStocks),nights);
+        var op=UUID.randomUUID();
+        for(var entry:changes.entrySet())
+            log(id,entry.getKey().stockId(),op,"CREATE",entry.getValue(),null,status,
+                nights==1?"예약 신청":"예약 신청 · "+entry.getKey().usageStart().toLocalDate()+" 숙박");
         return id;
     }
 
@@ -482,27 +565,28 @@ public class VirtualReservationService {
             if(!target.placeId().equals(current.placeId()) || !Objects.equals(target.roomType(),current.roomType()))
                 throw bad("같은 장소(숙소는 같은 객실 종류)의 다른 날짜로만 바꿀 수 있어요.");
             validate(target,quantity,partySize);
-            BigDecimal amount=target.unitPrice().multiply(BigDecimal.valueOf(quantity));
+            // 연박 예약은 숙박 일수는 그대로 두고 입실일·객실 수·인원만 바꾼다.
+            var oldNights=nightRows(current,r.nights());
+            var newNights=nightRows(target,r.nights());
+            BigDecimal amount=priceOf(newNights).multiply(BigDecimal.valueOf(quantity));
             String changes=changeText(current,target,r,quantity,partySize,amount);
             var op=UUID.randomUUID();
-            if(target.stockId().equals(current.stockId())) {
-                int delta=quantity-r.quantity();
-                var change=delta>0?take(current.stockId(),delta):delta<0?giveBack(current.stockId(),-delta):unchanged(current.stockId());
-                log(r.id(),current.stockId(),op,"CHANGE",change,r.status(),r.status(),changes);
-            } else {
-                // 여러 재고를 잠글 때는 stock_id 순서를 통일해 교착을 피한다.
-                boolean oldFirst=current.stockId()<target.stockId();
-                Change restored=null, taken=null;
-                if(oldFirst) restored=giveBack(current.stockId(),r.quantity());
-                taken=take(target.stockId(),quantity);
-                if(!oldFirst) restored=giveBack(current.stockId(),r.quantity());
-                log(r.id(),current.stockId(),op,"CHANGE",restored,r.status(),r.status(),changes+" (이전 날짜 수량 복구)");
-                log(r.id(),target.stockId(),op,"CHANGE",taken,r.status(),r.status(),changes+" (새 날짜 수량 차감)");
+            // 날짜별로 '새로 잡을 수 - 되돌릴 수'를 모아 stock_id 순서로 한 번씩 반영한다. 겹치는 날짜는 차이만큼만 바뀐다.
+            var oldIds=oldNights.stream().map(Stock::stockId).toList();
+            var newIds=newNights.stream().map(Stock::stockId).toList();
+            var deltas=new TreeMap<Long,Integer>();
+            for(Long id:oldIds) deltas.merge(id,-r.quantity(),Integer::sum);
+            for(Long id:newIds) deltas.merge(id,quantity,Integer::sum);
+            for(var entry:deltas.entrySet()) {
+                long stockId=entry.getKey(); int delta=entry.getValue();
+                var change=delta>0?take(stockId,delta):delta<0?giveBack(stockId,-delta):unchanged(stockId);
+                String note=!newIds.contains(stockId)?" (이전 날짜 수량 복구)":!oldIds.contains(stockId)?" (새 날짜 수량 차감)":"";
+                log(r.id(),stockId,op,"CHANGE",change,r.status(),r.status(),changes+note);
             }
             jdbc.update("""
                 UPDATE dbo.virtual_reservations SET stock_id=?, quantity=?, party_size=?, expected_amount=?,
                        booking_snapshot_json=?, updated_at=SYSDATETIME() WHERE reservation_id=?""",
-                target.stockId(),quantity,partySize,amount,snapshot(target),r.id());
+                target.stockId(),quantity,partySize,amount,snapshot(newNights),r.id());
             return changes;
         }));
     }
@@ -557,7 +641,7 @@ public class VirtualReservationService {
         for(Long id:ids) {
             Boolean done=tx.execute(s->{
                 var r=jdbc.query("""
-                    SELECT reservation_id, user_id, stock_id, itinerary_id, quantity, party_size, expected_amount, status, payment_required
+                    SELECT reservation_id, user_id, stock_id, itinerary_id, quantity, party_size, expected_amount, status, payment_required, nights
                     FROM dbo.virtual_reservations WITH (UPDLOCK, ROWLOCK)
                     WHERE reservation_id=? AND status='PENDING' AND updated_at < DATEADD(MINUTE,-?,SYSDATETIME())""",
                     this::row,id,PENDING_EXPIRE_MINUTES).stream().findFirst().orElse(null);
@@ -581,8 +665,12 @@ public class VirtualReservationService {
             UPDATE dbo.virtual_reservations SET status='CANCELED', canceled_at=SYSDATETIME(), updated_at=SYSDATETIME()
             WHERE reservation_id=? AND status IN ('PENDING','CONFIRMED')""",r.id());
         if(canceled!=1) throw new IllegalStateException("Reservation state changed while locked");
-        var change=giveBack(r.stockId(),r.quantity());
-        log(r.id(),r.stockId(),UUID.randomUUID(),"CANCEL",change,r.status(),"CANCELED",refunded>0?reason+" · 환불":reason);
+        // 연박 예약은 잡아 둔 날짜 모두의 수량을 되돌린다.
+        var op=UUID.randomUUID();
+        for(var night:byStockId(nightRows(stock(r.stockId()).orElseThrow(),r.nights()))) {
+            var change=giveBack(night.stockId(),r.quantity());
+            log(r.id(),night.stockId(),op,"CANCEL",change,r.status(),"CANCELED",refunded>0?reason+" · 환불":reason);
+        }
         return refunded>0?CancelOutcome.REFUNDED:CancelOutcome.CANCELED;
     }
 
@@ -670,7 +758,7 @@ public class VirtualReservationService {
     /** 탈퇴 트랜잭션 안에서 호출한다. 점유 중 수량을 취소 절차로 한 번 복구한 뒤 로그·결제·예약을 지운다. */
     public void purgeForWithdrawal(Long userId) {
         var active=jdbc.query("""
-            SELECT reservation_id, user_id, stock_id, itinerary_id, quantity, party_size, expected_amount, status, payment_required
+            SELECT reservation_id, user_id, stock_id, itinerary_id, quantity, party_size, expected_amount, status, payment_required, nights
             FROM dbo.virtual_reservations WITH (UPDLOCK, ROWLOCK) WHERE user_id=? AND status<>'CANCELED' ORDER BY stock_id, reservation_id""",
             this::row,userId);
         for(var r:active) cancelLocked(r,"회원 탈퇴");
@@ -721,7 +809,7 @@ public class VirtualReservationService {
 
     private Row lockOwned(Long reservationId, Long userId) {
         return jdbc.query("""
-            SELECT reservation_id, user_id, stock_id, itinerary_id, quantity, party_size, expected_amount, status, payment_required
+            SELECT reservation_id, user_id, stock_id, itinerary_id, quantity, party_size, expected_amount, status, payment_required, nights
             FROM dbo.virtual_reservations WITH (UPDLOCK, ROWLOCK) WHERE reservation_id=? AND user_id=?""",
             this::row,reservationId,userId).stream().findFirst().orElseThrow(this::notFound);
     }
@@ -733,11 +821,40 @@ public class VirtualReservationService {
 
     private Row row(ResultSet rs, int n) throws SQLException {
         return new Row(rs.getLong(1),rs.getLong(2),rs.getLong(3),rs.getObject(4,Long.class),rs.getInt(5),rs.getInt(6),
-            rs.getBigDecimal(7),rs.getString(8),rs.getBoolean(9));
+            rs.getBigDecimal(7),rs.getString(8),rs.getBoolean(9),rs.getInt(10));
     }
 
     private Optional<Stock> stock(Long stockId) {
         return jdbc.query(STOCK_SQL+" WHERE s.stock_id=?",this::stockRow,stockId).stream().findFirst();
+    }
+
+    /**
+     * 예약 한 건이 잡는 날짜별 수량 행(입실일부터 nights일, 2026-12-01 연박 예약).
+     * 2박째부터는 같은 숙소·같은 객실 종류의 다음 날짜 행이다. 관광시설은 이용일 한 행뿐이다.
+     * 이어지는 날짜의 행이 없으면 예약할 수 없으므로 409로 알린다.
+     */
+    private List<Stock> nightRows(Stock first, int nights) {
+        var list=new ArrayList<Stock>(List.of(first));
+        for(int day=1;day<nights;day++) {
+            LocalDate date=first.usageStart().toLocalDate().plusDays(day);
+            String sql=STOCK_SQL+" WHERE s.place_id=? AND s.quantity_unit='ROOM' AND CAST(s.usage_start_at AS DATE)=? AND "
+                +(first.roomType()==null?"s.room_type IS NULL":"s.room_type=?")+" ORDER BY s.stock_id";
+            var next=(first.roomType()==null?jdbc.query(sql,this::stockRow,first.placeId(),date)
+                :jdbc.query(sql,this::stockRow,first.placeId(),date,first.roomType())).stream().findFirst();
+            if(next.isEmpty()) throw conflict(date+"에는 이 객실의 예약 수량이 없어요. 숙박 날짜를 다시 확인해 주세요.");
+            list.add(next.get());
+        }
+        return list;
+    }
+
+    /** 여러 날짜의 수량을 바꿀 때는 stock_id 순서로 잠가 교착을 피한다. */
+    private static List<Stock> byStockId(List<Stock> stocks) {
+        return stocks.stream().sorted(Comparator.comparing(Stock::stockId)).toList();
+    }
+
+    /** 숙박 일수만큼의 1단위 가격 합(1실 기준 총 숙박 요금). 날짜마다 가격이 달라도 그대로 더한다. */
+    private static BigDecimal priceOf(List<Stock> nights) {
+        return nights.stream().map(Stock::unitPrice).reduce(BigDecimal.ZERO,BigDecimal::add);
     }
 
     /** 활성이고 이용 시작 전인 수량 구간만 예약·변경 대상으로 삼는다. */
@@ -774,11 +891,14 @@ public class VirtualReservationService {
         }
     }
 
-    private String snapshot(Stock s) {
+    /** 예약 당시 내용. 이용 끝 시각은 마지막 날짜(연박이면 퇴실일)이고, unitPrice는 입실일의 1박 가격이다. */
+    private String snapshot(List<Stock> nights) {
+        var s=nights.getFirst();
         var map=new LinkedHashMap<String,Object>();
         map.put("placeId",s.placeId()); map.put("placeName",s.placeName()); map.put("placeType",s.placeType());
-        map.put("address",s.address()); map.put("usageStartAt",s.usageStart().toString()); map.put("usageEndAt",s.usageEnd().toString());
+        map.put("address",s.address()); map.put("usageStartAt",s.usageStart().toString()); map.put("usageEndAt",nights.getLast().usageEnd().toString());
         map.put("unitPrice",s.unitPrice().toPlainString()); map.put("quantityUnit",s.unit()); map.put("priceNote",s.priceNote());
+        map.put("nights",nights.size());
         if(s.roomTypeName()!=null) map.put("roomTypeName",s.roomTypeName());
         return mapper.writeValueAsString(map);
     }
@@ -790,7 +910,7 @@ public class VirtualReservationService {
             rs.getInt("quantity"),rs.getInt("party_size"),snap.path("quantityUnit").asString(),rs.getBigDecimal("expected_amount"),
             rs.getString("status"),rs.getString("pay"),time(rs,"created_at"),
             snap.hasNonNull("roomTypeName")?snap.get("roomTypeName").asString():null,
-            snap.hasNonNull("unitPrice")?new BigDecimal(snap.get("unitPrice").asString()):null);
+            snap.hasNonNull("unitPrice")?new BigDecimal(snap.get("unitPrice").asString()):null,rs.getInt("nights"));
     }
 
     /** 요청 동일성 해시: 예약번호·금액·결제수단(TEST 상수). */
