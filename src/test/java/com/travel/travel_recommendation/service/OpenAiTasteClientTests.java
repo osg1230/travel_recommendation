@@ -38,22 +38,25 @@ class OpenAiTasteClientTests {
     }
 
     @Test void tasteIsReadAndCleaned() {
-        answer(Map.of("title", "빗속 숲길을 걷고 높은 곳에서 풍경 보기", "summary", "숲길을 걷고 싶어요.\n전망도 보고 싶어요.",
-            "likes", List.of("휴양림 숲길 산책", "휴양림 숲길 산책", " 야경 명소 ", "이름이 너무 길어서 화면 한 줄에 다 들어가지 않는 활동 이름입니다"),
+        answer(Map.of("title", "고요한 낮, 소박한 저녁의 느린 여행",
+            "summary", "걸음을 늦춰 풍경을 음미하는 여행이에요.\n조용히 걷다 쉬어 갈 곳 위주로 찾아볼게요.",
             "request", "숲속 휴양림 길을 걷고 산 위에서 탁 트인 전망을 보고 싶어요."));
         var taste = client("key").taste("1. 여행 중에 비가 온다면? → 고른 답: 우산 쓰고 비 오는 풍경 즐기기");
-        // 줄바꿈은 공백으로, 중복·너무 긴 항목은 버린다. 고른 답만 보낸다.
-        assertThat(taste.summary()).isEqualTo("숲길을 걷고 싶어요. 전망도 보고 싶어요.");
-        assertThat(taste.likes()).containsExactly("휴양림 숲길 산책", "야경 명소");
-        assertThat(request.get()).contains("우산 쓰고 비 오는 풍경 즐기기", "travel_taste");
+        // 줄바꿈은 공백으로 바꾼다. 고른 답과 함께, 고른 답을 늘어놓지 말고 테마로 묶으라는 지시를 보낸다.
+        assertThat(taste.title()).isEqualTo("고요한 낮, 소박한 저녁의 느린 여행");
+        assertThat(taste.summary()).isEqualTo("걸음을 늦춰 풍경을 음미하는 여행이에요. 조용히 걷다 쉬어 갈 곳 위주로 찾아볼게요.");
+        assertThat(request.get()).contains("우산 쓰고 비 오는 풍경 즐기기", "travel_taste", "늘어놓지 말고");
     }
 
     @Test void badOrFailedReplyGivesNull() {
-        // 추천 문장이 비었거나 너무 짧으면 쓰지 않는다.
-        answer(Map.of("title", "바다 여행", "summary", "바다가 좋아요.", "likes", List.of("해변"), "request", "바다"));
+        // 추천 문장이 비었거나 너무 짧거나, 테마 제목이 너무 길면 쓰지 않는다.
+        answer(Map.of("title", "바다 여행", "summary", "바다가 좋아요.", "request", "바다"));
+        assertThat(client("key").taste("답")).isNull();
+        answer(Map.of("title", "바다를 곁에 두고 느리게 흐르는 하루를 보내며 쉬어 가는 아주 긴 여행 테마", "summary", "바다가 좋아요.",
+            "request", "해 뜨는 바닷가에서 일출을 보고 싶어요."));
         assertThat(client("key").taste("답")).isNull();
         // 서버 오류나 키가 없으면 AI 없이 이어 가도록 null이다.
-        answer(Map.of("title", "바다 여행", "summary", "바다가 좋아요.", "likes", List.of("해변"), "request", "해 뜨는 바닷가에서 일출을 보고 싶어요."));
+        answer(Map.of("title", "바다 여행", "summary", "바다가 좋아요.", "request", "해 뜨는 바닷가에서 일출을 보고 싶어요."));
         status.set(500);
         assertThat(client("key").taste("답")).isNull();
         assertThat(client("").taste("답")).isNull();

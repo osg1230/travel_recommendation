@@ -2,7 +2,6 @@ package com.travel.travel_recommendation.service;
 
 import java.time.DayOfWeek;
 import java.time.LocalDate;
-import java.time.MonthDay;
 import java.util.*;
 import java.util.random.RandomGenerator;
 
@@ -14,8 +13,9 @@ import java.util.random.RandomGenerator;
  * 태그는 장면에 직접 드러난 취향만 붙인다(2026-11-30 정리). 예: 아쿠아리움은 문화·역사가 아니라 바다·체험, 디저트 가게는 휴식 없이 맛집만.
  * 장면에 없는 취향까지 붙이면 한 번 고른 답이 여러 취향에 1점씩 나눠 줘 결과가 흐려지기 때문이다.
  *
- * 첫 질문은 시작 질문 중 하나를 무작위로 고르고(화면 담당), 그 뒤 질문은 앞선 답으로 정해진다.
- * 예를 들어 '여름'을 고르면 여름에 즐길 거리를 묻는 질문이 이어진다. 한 번에 최대 5개를 묻는다.
+ * 여행 날짜(토요일)를 먼저 정하고, 스키·해수욕처럼 한 계절에만 할 수 있는 장면을 묻는 계절 질문은 그 계절 여행에만 묻는다(2026-12-01 사용자 결정).
+ * 겨울·여름 여행이면 그 계절 낮에 하고 싶은 것을 첫 질문으로 묻고, 그 밖의 날짜면 시작 질문 중 하나를 무작위로 고른다(화면 담당).
+ * 그 뒤 질문은 앞선 답으로 정해진다. 한 번에 최대 5개를 묻는다.
  */
 public final class PreferenceDiscovery {
     private PreferenceDiscovery() {}
@@ -45,14 +45,37 @@ public final class PreferenceDiscovery {
         return new Option(id, scene, tags, List.of(next));
     }
 
-    /** 첫 질문으로 나올 수 있는 질문. 앞 답에서 이어갈 질문이 없을 때도 이 순서로 묻는다. */
-    public static final List<String> START_IDS = List.of("SEASON", "PHOTO", "DAY_OFF", "MEMORY", "RAIN", "PLAYLIST");
+    /** 계절 여행이 아닐 때 첫 질문으로 나올 수 있는 질문. 앞 답에서 이어갈 질문이 없을 때도 이 순서로 묻는다. */
+    public static final List<String> START_IDS = List.of("PHOTO", "DAY_OFF", "MEMORY", "RAIN", "PLAYLIST");
+
+    /**
+     * 여행 날짜의 계절. 스키장이 여는 12~2월을 겨울로, 해수욕장이 여는 7~8월을 여름으로 본다. 그 밖의 달은 계절이 없다(null).
+     * questions는 그 계절 여행에만 묻는 질문이며, 첫 번째(낮)를 첫 질문으로 묻는다. 예전의 '여름과 겨울 중' 질문은
+     * 날짜가 먼저 정해져 고를 필요가 없어 뺐다.
+     */
+    public enum Season {
+        SUMMER(List.of("SUMMER_DAY", "SUMMER_NIGHT"), 7, 8), WINTER(List.of("WINTER_DAY", "WINTER_NIGHT"), 12, 1, 2);
+        private final List<String> questions; private final Set<Integer> months;
+        Season(List<String> questions, Integer... months) { this.questions = questions; this.months = Set.of(months); }
+        /** 출발일의 계절. 여름·겨울이 아니면 null이다. */
+        public static Season of(LocalDate day) {
+            return Arrays.stream(values()).filter(s -> s.months.contains(day.getMonthValue())).findFirst().orElse(null);
+        }
+    }
+
+    /** 첫 질문 후보. 계절 여행이면 그 계절 낮 질문 하나, 아니면 시작 질문들이다. */
+    public static List<String> startIds(Season season) {
+        return season == null ? START_IDS : List.of(season.questions.getFirst());
+    }
+
+    /** 이번 여행에 물어도 되는 질문인지. 계절 질문은 그 계절 여행에만 묻는다. */
+    private static boolean available(String questionId, Season season) {
+        boolean seasonal = Arrays.stream(Season.values()).anyMatch(s -> s.questions.contains(questionId));
+        return !seasonal || season != null && season.questions.contains(questionId);
+    }
 
     public static final List<Question> QUESTIONS = List.of(
         // 시작 질문
-        new Question("SEASON", "여름과 겨울 중 어느 쪽이 더 좋아요?", List.of(
-            option("A", "여름, 시원한 물가에서 신나게 놀기", List.of("SEA", "ACTIVITY"), "SUMMER_DAY", "SUMMER_NIGHT"),
-            option("B", "겨울, 찬 공기 속에서 따뜻하게 쉬기", List.of("REST"), "WINTER_DAY", "WINTER_NIGHT"))),
         new Question("PHOTO", "여행 사진첩에 가장 많이 남는 사진은?", List.of(
             option("A", "탁 트인 풍경 사진", List.of("NATURE"), "VIEW_SPOT"),
             option("B", "그날 먹은 음식 사진", List.of("FOOD"), "MUST_EAT"))),
@@ -69,7 +92,7 @@ public final class PreferenceDiscovery {
             option("A", "창문 열고 따라 부르는 신나는 노래", List.of("ACTIVITY"), "THRILL", "SUMMER_DAY"),
             option("B", "창밖을 보며 듣는 잔잔한 노래", List.of("REST"), "WALK", "SECOND_MORNING"))),
 
-        // 계절에서 이어지는 질문
+        // 계절 질문: 그 계절 여행에만 묻는다(Season)
         new Question("SUMMER_DAY", "여름 낮에 하고 싶은 건?", List.of(
             option("A", "해수욕장에서 물놀이나 서핑하기", List.of("SEA", "ACTIVITY"), "SEA_TIME"),
             option("B", "계곡 그늘에 발 담그고 쉬기", List.of("NATURE", "REST"), "WALK"))),
@@ -131,8 +154,9 @@ public final class PreferenceDiscovery {
      * 지금까지의 답(묻는 순서대로)으로 다음 질문을 정한다. 가장 최근에 고른 선택지의 이어지는 질문을 먼저 보고,
      * 없으면 그 앞 답들, 그래도 없으면 아직 묻지 않은 시작 질문 순서로 고른다.
      * 상관없음·건너뛰기는 고른 선택지가 없으므로 이어지는 질문을 만들지 않는다. 다 물었으면 null이다.
+     * 계절 여행이면 이어지는 질문이 없을 때 그 계절의 남은 질문을 먼저 묻고, 다른 계절의 질문은 묻지 않는다.
      */
-    public static Question nextQuestion(SequencedMap<String, String> answers) {
+    public static Question nextQuestion(SequencedMap<String, String> answers, Season season) {
         if (answers.size() >= MAX_QUESTIONS) return null;
         var candidates = new ArrayList<String>();
         for (var entry : answers.reversed().entrySet()) {
@@ -141,17 +165,20 @@ public final class PreferenceDiscovery {
             question.options().stream().filter(o -> o.id().equals(entry.getValue())).findFirst()
                 .ifPresent(o -> candidates.addAll(o.next()));
         }
+        if (season != null) candidates.addAll(season.questions);
         candidates.addAll(START_IDS);
         QUESTIONS.forEach(q -> candidates.add(q.id()));
-        return candidates.stream().filter(id -> !answers.containsKey(id)).findFirst().map(PreferenceDiscovery::question).orElse(null);
+        return candidates.stream().filter(id -> !answers.containsKey(id) && available(id, season)).findFirst()
+            .map(PreferenceDiscovery::question).orElse(null);
     }
 
     /**
      * 답변은 묻는 순서대로 질문 ID → 선택지 ID(A·B), 상관없음(ANY), 건너뛰기(SKIP)이다.
      * 없는 질문·선택지와, 앞선 답으로는 나올 수 없는 질문은 거부한다.
      * 선택을 바꾸면 이전 점수를 누적하지 않도록 매번 답변 전체로 다시 계산한다.
+     * season은 여행 날짜의 계절이다. 이번 여행에 묻지 않는 계절 질문의 답도 거부한다.
      */
-    public static Result evaluate(SequencedMap<String, String> answers) {
+    public static Result evaluate(SequencedMap<String, String> answers, Season season) {
         if (answers == null) answers = new LinkedHashMap<>();
         if (answers.size() > MAX_QUESTIONS) throw new IllegalArgumentException("Too many answers");
         var asked = new LinkedHashMap<String, String>();
@@ -161,8 +188,8 @@ public final class PreferenceDiscovery {
             if (question == null || value == null || !(NO_PREFERENCE.equals(value) || SKIP.equals(value)
                     || question.options().stream().anyMatch(o -> o.id().equals(value))))
                 throw new IllegalArgumentException("Unknown question or option");
-            // 첫 질문은 시작 질문이어야 하고, 그 뒤는 앞선 답으로 정해지는 질문이어야 한다.
-            boolean reachable = asked.isEmpty() ? START_IDS.contains(question.id()) : question.equals(nextQuestion(asked));
+            // 첫 질문은 이번 여행의 첫 질문 후보여야 하고, 그 뒤는 앞선 답으로 정해지는 질문이어야 한다.
+            boolean reachable = asked.isEmpty() ? startIds(season).contains(question.id()) : question.equals(nextQuestion(asked, season));
             if (!reachable) throw new IllegalArgumentException("Question out of order");
             asked.put(entry.getKey(), value);
         }
@@ -203,59 +230,18 @@ public final class PreferenceDiscovery {
         return summaries;
     }
 
-    /** 바로 추천받을 때 날짜를 정하지 않았으므로, 오늘부터 7~30일 뒤 사이의 토요일 하나를 무작위로 고른다(토·일 1박 2일). */
+    /**
+     * 취향 찾기를 시작할 때 여행 날짜로 오늘부터 7~30일 뒤 사이의 토요일 하나를 무작위로 고른다(토·일 1박 2일).
+     * 이 날짜의 계절로 계절 질문을 고르므로, 고른 답에 따라 날짜를 옮기지 않는다(2026-12-01).
+     */
     public static LocalDate pickWeekend(LocalDate today, RandomGenerator random) {
         var saturdays = saturdays(today.plusDays(7), today.plusDays(30));
         return saturdays.get(random.nextInt(saturdays.size()));
     }
 
-    /**
-     * 한 계절에만 즐길 수 있는 장면(스키·해수욕 등)이 여행 문장에 들어가면, 가까운 주말 대신 그 계절 성수기의 주말로 날짜를 잡는다.
-     * 성수기 기간은 흔히 말하는 여름 휴가철(7월 말~8월 중순)과 스키 시즌 절정(12월 말~2월 초)을 기준으로 정했다.
-     */
-    public enum Season {
-        SUMMER("여름", MonthDay.of(7, 20), MonthDay.of(8, 20)),
-        WINTER("겨울", MonthDay.of(12, 20), MonthDay.of(2, 10));
-        private final String label; private final MonthDay from, to;
-        Season(String label, MonthDay from, MonthDay to) { this.label = label; this.from = from; this.to = to; }
-        public String getLabel() { return label; }
-        /** year에 시작하는 성수기의 마지막 날. 겨울은 해를 넘겨 끝난다. */
-        private LocalDate end(int year) { return to.atYear(to.isBefore(from) ? year + 1 : year); }
-        public boolean contains(LocalDate day) {
-            return !day.isBefore(from.atYear(day.getYear() - 1)) && !day.isAfter(end(day.getYear() - 1))
-                || !day.isBefore(from.atYear(day.getYear())) && !day.isAfter(end(day.getYear()));
-        }
-    }
-    /** 그 계절에만 할 수 있는 장면. 여름·겨울을 고른 시작 질문의 장면도 계절이 정해져 있어 함께 둔다. */
-    private static final Map<String, Season> SEASONAL_SCENES = Map.of(
-        "여름, 시원한 물가에서 신나게 놀기", Season.SUMMER,
-        "해수욕장에서 물놀이나 서핑하기", Season.SUMMER,
-        "계곡 그늘에 발 담그고 쉬기", Season.SUMMER,
-        "겨울, 찬 공기 속에서 따뜻하게 쉬기", Season.WINTER,
-        "스키장이나 눈썰매장에서 신나게 놀기", Season.WINTER,
-        "눈 쌓인 산사와 설경 명소를 천천히 걷기", Season.WINTER);
-
-    /** 여행 문장에 들어갈 장면 중 먼저 나오는 계절 장면의 계절. 계절 장면이 없으면 null이다. */
-    public static Season season(Result result) {
-        return sentenceScenes(result).stream().map(SEASONAL_SCENES::get).filter(Objects::nonNull).findFirst().orElse(null);
-    }
-
-    /** 계절이 있으면 7일 뒤부터 가장 가까운 그 계절 성수기의 토요일 하나를, 없으면 7~30일 뒤 토요일 하나를 고른다. */
-    public static LocalDate pickWeekend(LocalDate today, Season season, RandomGenerator random) {
-        if (season == null) return pickWeekend(today, random);
-        var earliest = today.plusDays(7);
-        // 지난해에 시작해 아직 진행 중인 겨울 성수기부터 본다. 남은 토요일이 없으면 다음 성수기로 넘어간다.
-        for (int year = earliest.getYear() - 1; ; year++) {
-            var start = season.from.atYear(year);
-            var saturdays = saturdays(start.isBefore(earliest) ? earliest : start, season.end(year));
-            if (!saturdays.isEmpty()) return saturdays.get(random.nextInt(saturdays.size()));
-        }
-    }
-
-    /** 세션에 둔 날짜를 계속 써도 되는지. 계절이 있으면 그 성수기 안, 없으면 7~30일 뒤여야 한다. */
-    public static boolean weekendFits(LocalDate saturday, LocalDate today, Season season) {
-        if (saturday.isBefore(today.plusDays(7))) return false;
-        return season == null ? !saturday.isAfter(today.plusDays(30)) : season.contains(saturday);
+    /** 세션에 둔 날짜를 계속 써도 되는지. 오래 열어 둔 세션이면 7~30일 뒤 범위를 벗어날 수 있다. */
+    public static boolean weekendFits(LocalDate saturday, LocalDate today) {
+        return !saturday.isBefore(today.plusDays(7)) && !saturday.isAfter(today.plusDays(30));
     }
 
     private static List<LocalDate> saturdays(LocalDate from, LocalDate to) {

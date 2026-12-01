@@ -454,6 +454,10 @@ public class ItineraryController {
         model.addAttribute("applyTargets",saved==null || job.result()==null || job.input().revision()==null?List.of():saved.targets(id,login(principal)));
         // 이 초안을 이미 내 일정으로 저장했으면 저장 버튼 대신 저장한 일정으로 가는 링크를 보여 준다(같은 일정이 또 저장된 것처럼 보이지 않게).
         model.addAttribute("savedAs",saved==null || job.result()==null?List.of():saved.savedFrom(id,login(principal)));
+        // 수정안이면 적용하기 옆에 '바로 이전으로·처음 일정으로 되돌리기'를 보여 준다. 로그인하지 않았으면 바로 앞 초안만 알 수 있다.
+        var revision=job.input().revision();
+        model.addAttribute("revert",revision==null?null:saved!=null && principal!=null?saved.revert(id,login(principal))
+            :new com.travel.travel_recommendation.dto.SavedItinerary.Revert(revision.sourceJobId(),null,null));
         return "travel/itinerary-result";
     }
     // 비교할 초안(sourceId)이 없거나 만료·삭제됐거나 아직 완성되지 않았으면 비교하지 않는다(null).
@@ -463,7 +467,7 @@ public class ItineraryController {
         try { source=service().view(sourceId,login,hash); }
         catch(RuntimeException unavailable) { return null; }
         if(source.result()==null) return null;
-        var settings=new ArrayList<String>();
+        var settings=new ArrayList<ItineraryChanges.Setting>();
         ItineraryChanges.setting(settings,"이동수단",transportName(source.result().transport()),transportName(job.result().transport()));
         ItineraryChanges.setting(settings,"하루 일정 시간",source.input().start()+"~"+source.input().end(),job.input().start()+"~"+job.input().end());
         ItineraryChanges.setting(settings,"관광지 기본 체류시간",source.input().visitMinutes()+"분",job.input().visitMinutes()+"분");

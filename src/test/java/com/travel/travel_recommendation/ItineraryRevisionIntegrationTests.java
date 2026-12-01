@@ -127,7 +127,8 @@ class ItineraryRevisionIntegrationTests {
         assertThat(report.checks()).anySatisfy(c->{ assertThat(c.name()).isEqualTo("유지한 관광지"); assertThat(c.status()).isEqualTo(ItineraryConditionReport.Status.MET); });
         mvc.perform(get("/travel/recommendations/itineraries/"+revised).session(session)).andExpect(status().isOk())
             .andExpect(content().string(containsString("일정 수정안")))
-            .andExpect(content().string(containsString("원래 초안 보기")))
+            // 적용하기 전에는 바로 앞 초안으로 되돌아갈 수 있다(로그인하지 않은 화면은 바로 앞 초안만 안다).
+            .andExpect(content().string(containsString("바로 이전으로 되돌리기")))
             .andExpect(content().string(containsString("허브 테스트 실내 체험관")));
     }
 
@@ -240,7 +241,7 @@ class ItineraryRevisionIntegrationTests {
         mvc.perform(get("/travel/recommendations/itineraries/"+again.job()).session(session)).andExpect(status().isOk())
             .andExpect(content().string(containsString("참고: 요청한 &#39;전동성당&#39;은 확인된 교체 후보에 없어서 비슷한 곳으로 바꿨어요.")))
             // 빠진 관광지가 없으면 AI 설명 꼬리말은 그대로다.
-            .andExpect(content().string(containsString("AI 설명: 비슷한 실내 체험관으로 바꿨어요. (배치와 조건 확인은 다시 했어요)")));
+            .andExpect(content().string(containsString("<dt>AI가 바꾼 점</dt><dd>비슷한 실내 체험관으로 바꿨어요. (배치와 조건 확인은 다시 했어요)</dd>")));
 
         var similar=new OpenAiRevisionClient.Proposal(false,null,List.of(target),List.of(herb),null,null,null,"비슷한 곳으로 바꿨어요.",false,
             List.of("전동성당"),false);
@@ -413,7 +414,7 @@ class ItineraryRevisionIntegrationTests {
         // 2일차에는 원래 그날 가던 곳만 남는다. 이 초안은 하루가 09~15시라 세 곳이 다 들어가지 않으면 그날의 한 곳이 빠질 수 있다.
         assertThat(before.get(1)).containsAll(after.get(1).stream().filter(id->id!=herb).toList());
 
-        // 수정안 화면 머리말: 더하느라 빠진 곳은 '유지한 관광지'에 적지 않고 '넣지 못한 기존 관광지'로 따로 알린다(2026-11-30).
+        // 수정안 화면 머리말: 더하느라 빠진 곳은 '유지한 관광지'에 적지 않고 '넣지 못한 관광지'로 따로 알린다(2026-11-30).
         // 예전에는 일정에 없는 곳도 '유지한 관광지'에 그대로 적혀 있었다.
         var names=schedules.view(original,null,hash).input().places().attractions().stream()
             .collect(java.util.stream.Collectors.toMap(PlaceCandidate::placeId,PlaceCandidate::name));
@@ -421,11 +422,11 @@ class ItineraryRevisionIntegrationTests {
         assertThat(dropped).as("이 초안은 2일차에 세 곳이 들어가지 않아 기존 관광지 한 곳이 빠진다").isNotEmpty();
         String page=mvc.perform(get("/travel/recommendations/itineraries/"+result.job()).session(session)).andExpect(status().isOk())
             .andReturn().getResponse().getContentAsString();
-        String keptLine=page.lines().filter(line->line.contains("유지한 관광지: ") && line.contains("장소만 유지하고")).findFirst().orElseThrow();
+        String keptLine=page.lines().filter(line->line.contains("<dt>유지한 관광지</dt>") && line.contains("장소만 유지하고")).findFirst().orElseThrow();
         assertThat(keptLine).doesNotContain(dropped).contains(names.get(before.get(0).getFirst()));
-        assertThat(page).contains("넣지 못한 기존 관광지: "+String.join(", ",dropped));
+        assertThat(page).contains("<dt>넣지 못한 관광지</dt><dd>"+String.join(", ",dropped)+" (");
         // AI 설명은 일정을 짜기 전에 받은 글이라, 빠진 곳이 있으면 '확인을 다시 했다'는 꼬리말 대신 실제와 다를 수 있다고 알린다(2026-11-30).
-        assertThat(page).contains("AI 설명: 2일차에 체험관을 더했어요. (일정을 짜기 전에 쓴 설명이에요. 실제로는 위에 적은 대로 일부 관광지가 빠졌어요)")
+        assertThat(page).contains("<dt>AI가 바꾼 점</dt><dd>2일차에 체험관을 더했어요. (일정을 짜기 전에 쓴 설명이에요. 실제로는 아래에 적은 대로 일부 관광지가 빠졌어요)</dd>")
             .doesNotContain("배치와 조건 확인은 다시 했어요");
     }
 
@@ -446,13 +447,13 @@ class ItineraryRevisionIntegrationTests {
         assertThat(schedules.view(revised,null,hash).input().revision().keptDays()).isNull();
     }
 
-    // 초안 화면의 수정 탭에 장소별 고치기·전체 조건 바꾸기가 있고, '빼기'로 수정안이 만들어지며, 다른 세션은 볼 수 없다.
+    // 초안 화면의 수정 탭에 장소별 고치기·이동수단·시간 바꾸기가 있고, '빼기'로 수정안이 만들어지며, 다른 세션은 볼 수 없다.
     @Test void directEditScreenOpensAndRemoveCreatesRevision() throws Exception {
         var original=completedDraft();
         long removed=attractionIds(original).getFirst();
         mvc.perform(get("/travel/recommendations/itineraries/"+original).session(session)).andExpect(status().isOk())
             .andExpect(content().string(containsString("장소별로 고치기")))
-            .andExpect(content().string(containsString("전체 조건 바꾸기")))
+            .andExpect(content().string(containsString("이동수단·시간 바꾸기")))
             .andExpect(content().string(containsString("name=\"remove\"")));
         mvc.perform(get("/travel/recommendations/itineraries/"+original).session(new MockHttpSession())).andExpect(status().isNotFound());
         mvc.perform(post("/travel/recommendations/itineraries/"+original+"/direct-revisions").session(session).with(csrf()).param("remove",Long.toString(removed)))
@@ -504,7 +505,7 @@ class ItineraryRevisionIntegrationTests {
             .andExpect(flash().attribute("reviseError",containsString("바꾼 내용이 없어요")));
         assertThat(ownJobs()).isEqualTo(count);
         mvc.perform(get("/travel/recommendations/itineraries/"+original).session(session)).andExpect(status().isOk())
-            .andExpect(content().string(containsString("전체 조건 바꾸기")));
+            .andExpect(content().string(containsString("이동수단·시간 바꾸기")));
     }
 
     private String draftUrl(UUID id) { return "/travel/recommendations/itineraries/"+id; }

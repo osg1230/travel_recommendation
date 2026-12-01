@@ -34,6 +34,12 @@
 <input type="hidden" name="jobId" th:value="${job.id}"><input type="hidden" name="version" th:value="${target.version}">
 <button type="submit" th:text="${'''' + target.title + '''에 적용하기'}"></button></form>
 </th:block>
+<!--/* 수정안이면 적용하기 전에 바로 앞 초안이나 처음 일정으로 돌아갈 수 있다(그 화면으로 이동만 하고 아무것도 바꾸지 않는다). */-->
+<th:block th:if="${revert != null}">
+<a class="button button-quiet" th:if="${revert.previousJobId != null}" th:href="@{/travel/recommendations/itineraries/{id}(id=${revert.previousJobId})}">바로 이전으로 되돌리기</a>
+<a class="button button-quiet" th:if="${revert.firstItineraryId != null}" th:href="@{/my/itineraries/{id}(id=${revert.firstItineraryId})}">처음 일정으로 되돌리기</a>
+<a class="button button-quiet" th:if="${revert.firstJobId != null}" th:href="@{/travel/recommendations/itineraries/{id}(id=${revert.firstJobId})}">처음 일정으로 되돌리기</a>
+</th:block>
 <!--/* 이미 내 일정으로 저장한 초안이면 다시 저장하지 않고 저장한 일정으로 간다. */-->
 <a class="button" th:each="savedItinerary : ${savedAs}" th:href="@{/my/itineraries/{id}(id=${savedItinerary.id})}" th:text="${'저장한 ''' + savedItinerary.title + ''' 보기'}"></a>
 <form th:if="${loggedIn and savedAs.isEmpty() and job.input.conditions.startDate != null and report.complete}" th:action="@{/my/itineraries}" method="post" data-submit-loading="저장하는 중…"
@@ -41,9 +47,9 @@
 <input type="hidden" name="jobId" th:value="${job.id}"><button type="submit" th:text="${applyTargets.isEmpty() ? '이 일정 저장하기' : '새 일정으로 따로 저장'}"></button></form>
 <a class="button" th:if="${!loggedIn and job.input.conditions.startDate != null and report.complete}" th:href="@{/login(next=${'/travel/recommendations/itineraries/' + job.id})}">로그인하고 저장하기</a>
 </div>
-<!--/* 저장 버튼 아래 안내: 보관 기한, 적용했을 때 바뀌는 것, 저장할 수 없는 이유를 한 줄씩 보여 준다. */-->
-<p class="help" th:if="${loggedIn and savedAs.isEmpty() and job.expiresAtText() != null}" th:text="${job.expiresAtText() + '(한국 시간)까지 보관돼요. 저장하지 않으면 사라져요.'}"></p>
-<p class="help" th:if="${report.complete and !applyTargets.isEmpty()}">적용하면 저장한 일정이 이 수정안으로 바뀌어요. 적용한 뒤에도 되돌릴 수 있어요.</p>
+<!--/* 저장 버튼 아래 안내: 보관 기한(처음 만든 초안만), 적용하면 되돌릴 수 없다는 것, 저장할 수 없는 이유를 한 줄씩 보여 준다. */-->
+<p class="help" th:if="${loggedIn and savedAs.isEmpty() and job.input.revision == null and job.expiresAtText() != null}" th:text="${job.expiresAtText() + '(한국 시간)까지 보관돼요. 저장하지 않으면 사라져요.'}"></p>
+<p class="change-save-note" th:if="${report.complete and !applyTargets.isEmpty()}">되돌리기는 적용하기 전까지만 할 수 있어요. 적용하면 저장한 일정이 이 수정안으로 바뀌고, 다시 되돌릴 수 없어요.</p>
 <p class="help" th:if="${job.input.conditions.startDate == null}">여행 날짜가 없어 저장할 수 없어요. <a th:href="@{/travel/recommendations/{id}/destinations/{dest}/schedule(id=${job.input.recommendationId},dest=${job.input.places.destination.placeId},from=${job.id})}">출발일을 넣어 일정 다시 만들기</a></p>
 </div>
 </div>
@@ -53,23 +59,25 @@
 <div class="notice" role="status" th:if="${job.input.conditions != null and job.input.conditions.purposeSearch != null
      and job.input.conditions.purposeSearch.festival and job.input.conditions.purposeSearch.message != null}">
 <p th:text="${job.input.conditions.purposeSearch.message}"></p></div>
-<div class="notice" th:if="${job.input.revision != null}" th:with="rev=${job.input.revision}">
+<div class="notice revision-notice" th:if="${job.input.revision != null}" th:with="rev=${job.input.revision}">
+<!--/* 요청한 내용과 바뀐 관광지를 이름(dt)과 내용(dd)으로 나눠 보여 준다. 요청과 AI 설명을 먼저 보여 준다. */-->
+<dl class="revision-request">
+<div th:if="${rev.request != null}"><dt>요청한 내용</dt><dd class="quote" th:text="${'“' + rev.request + '”'}"></dd></div>
+<!--/* AI 설명은 일정을 짜기 전에 받은 글이다. 시간이 모자라 빠진 곳이 있으면 설명과 실제 일정이 다를 수 있어 꼬리말로 알린다. */-->
+<div th:if="${rev.explanation != null}"><dt>AI가 바꾼 점</dt><dd th:text="${rev.explanation + (droppedKeptNames.isEmpty() ? ' (배치와 조건 확인은 다시 했어요)' : ' (일정을 짜기 전에 쓴 설명이에요. 실제로는 아래에 적은 대로 일부 관광지가 빠졌어요)')}"></dd></div>
 <!--/* 바꾼 수만큼이 교체이고, 그보다 많이 넣은 곳은 더한 관광지다(문장 요청의 '○○도 넣어 줘'). */-->
-<p th:if="${!rev.replaced.isEmpty() and rev.added.size() >= rev.replaced.size()}" th:text="${'바꾼 관광지: ' + #strings.listJoin(rev.replaced.![name], ', ') + ' → ' + #strings.listJoin(rev.added.subList(0, rev.replaced.size()).![name], ', ')}"></p>
-<p th:if="${rev.added.size() > rev.replaced.size()}" th:text="${'더한 관광지: ' + #strings.listJoin(rev.added.subList(rev.replaced.size(), rev.added.size()).![name], ', ')}"></p>
+<div th:if="${!rev.replaced.isEmpty() and rev.added.size() >= rev.replaced.size()}"><dt>바꾼 관광지</dt><dd th:text="${#strings.listJoin(rev.replaced.![name], ', ') + ' → ' + #strings.listJoin(rev.added.subList(0, rev.replaced.size()).![name], ', ')}"></dd></div>
+<div th:if="${rev.added.size() > rev.replaced.size()}"><dt>더한 관광지</dt><dd th:text="${#strings.listJoin(rev.added.subList(rev.replaced.size(), rev.added.size()).![name], ', ')}"></dd></div>
 <!--/* 직접 수정의 '빼기': 새로 넣은 곳보다 빠진 곳이 많다. 뺀 자리는 다른 곳으로 채우지 않는다. */-->
 <th:block th:if="${rev.added.size() < rev.replaced.size()}">
-<p th:text="${'뺀 관광지: ' + #strings.listJoin(rev.replaced.![name], ', ') + ' (뺀 시간은 다른 곳으로 채우지 않았어요)'}"></p>
-<p th:unless="${rev.added.isEmpty()}" th:text="${'더한 관광지: ' + #strings.listJoin(rev.added.![name], ', ')}"></p>
+<div><dt>뺀 관광지</dt><dd th:text="${#strings.listJoin(rev.replaced.![name], ', ') + ' (뺀 시간은 다른 곳으로 채우지 않았어요)'}"></dd></div>
+<div th:unless="${rev.added.isEmpty()}"><dt>더한 관광지</dt><dd th:text="${#strings.listJoin(rev.added.![name], ', ')}"></dd></div>
 </th:block>
-<p th:if="${rev.added.isEmpty() and rev.replaced.isEmpty()}">관광지는 바꾸지 않고 시간·이동수단·식당·숙소 같은 조건만 바꾼 수정안이에요. 바뀐 조건에 맞춰 다시 배치하느라 일부 관광지가 빠지거나 더해질 수 있어요.</p>
 <!--/* 유지하기로 했어도 일정에 들어가지 못한 곳은 '유지한 관광지'에 적지 않고 따로 알린다(이유는 일정표 아래 안내에 있다). */-->
-<p th:unless="${keptNames.isEmpty()}" th:text="${'유지한 관광지: ' + #strings.listJoin(keptNames, ', ') + ' (장소만 유지하고 방문 시각은 다시 계산해요)'}"></p>
-<p th:unless="${droppedKeptNames.isEmpty()}" th:text="${'넣지 못한 기존 관광지: ' + #strings.listJoin(droppedKeptNames, ', ') + ' (하루 시간이 모자라거나 가는 길이 멀어 뺐어요)'}"></p>
-<p th:if="${rev.reason != null and rev.reason != 'DIRECT' and rev.request == null}" th:text="${'교체 이유: ' + T(com.travel.travel_recommendation.service.ItineraryJobService.ReplaceReason).valueOf(rev.reason).label}"></p>
-<p th:if="${rev.request != null}" th:text="${'요청한 내용: ' + rev.request}"></p>
-<!--/* AI 설명은 일정을 짜기 전에 받은 글이다. 시간이 모자라 빠진 곳이 있으면 설명과 실제 일정이 다를 수 있어 꼬리말로 알린다. */-->
-<p th:if="${rev.explanation != null}" th:text="${'AI 설명: ' + rev.explanation + (droppedKeptNames.isEmpty() ? ' (배치와 조건 확인은 다시 했어요)' : ' (일정을 짜기 전에 쓴 설명이에요. 실제로는 위에 적은 대로 일부 관광지가 빠졌어요)')}"></p>
+<div th:unless="${keptNames.isEmpty()}"><dt>유지한 관광지</dt><dd th:text="${#strings.listJoin(keptNames, ', ') + ' (장소만 유지하고 방문 시각은 다시 계산해요)'}"></dd></div>
+<div th:unless="${droppedKeptNames.isEmpty()}"><dt>넣지 못한 관광지</dt><dd th:text="${#strings.listJoin(droppedKeptNames, ', ') + ' (하루 시간이 모자라거나 가는 길이 멀어 뺐어요)'}"></dd></div>
+<div th:if="${rev.reason != null and rev.reason != 'DIRECT' and rev.request == null}"><dt>교체 이유</dt><dd th:text="${T(com.travel.travel_recommendation.service.ItineraryJobService.ReplaceReason).valueOf(rev.reason).label}"></dd></div>
+</dl>
 <p class="notice" th:unless="${rev.missingPlaces().isEmpty()}"
    th:text="${'참고: 요청한 ''' + #strings.listJoin(rev.missingPlaces(), ''', ''') + '''' + T(com.travel.travel_recommendation.service.ReadableText).particle(#strings.listJoin(rev.missingPlaces(), ''), '은') + ' 확인된 교체 후보에 없어서 비슷한 곳으로 바꿨어요. 원하는 장소가 있다면 장소 목록에서 ''카카오에서 장소 더 찾아보기''로 후보를 늘린 뒤 다시 요청해 보세요.'}"></p>
 <!--/* 원래 고른 식당·숙소를 지금 다시 확인하지 못해 다른 곳으로 고른 경우 */-->
@@ -77,23 +85,21 @@
 <!--/* 원래 초안과 비교해 실제로 바뀐 관광지·식당·숙소와 시각(SFR-08-04). 원래 초안이 만료됐으면 보여 주지 않는다. */-->
 <th:block th:if="${revisionChanges != null}">
 <p th:if="${revisionChanges.empty()}">원래 초안과 비교하면 관광지·식당·숙소와 방문 시각은 그대로예요.</p>
-<th:block th:unless="${revisionChanges.empty()}">
-<p><strong>원래 초안과 달라진 부분</strong> · 아래 일정표에도 표시했어요. 이동·자유 시간은 비교하지 않아요.</p>
+<div class="change-panel" th:unless="${revisionChanges.empty()}">
+<h3>원래 초안과 달라진 부분</h3>
 <th:block th:replace="~{fragments/itinerary-changes :: list(${revisionChanges})}"></th:block>
+<p class="change-legend">새로 넣거나 시간이 바뀐 곳은 아래 일정표에도 같은 색으로 표시했어요.</p>
+</div>
 </th:block>
-</th:block>
-<!--/* 저장한 일정에서 이어진 수정안이면 '적용', 아니면 새로 저장하는 길을 안내한다. */-->
-<p>원래 초안은 바뀌지 않았어요. <a th:href="@{/travel/recommendations/itineraries/{id}(id=${rev.sourceJobId})}">원래 초안 보기</a>
-<span th:if="${!applyTargets.isEmpty()}" th:text="${' · 이 수정안이 마음에 들면 ''' + applyTargets[0].title + '''에 적용하기를 눌러 주세요. 누르기 전까지 저장한 일정은 그대로예요.'}"></span>
-<span th:if="${applyTargets.isEmpty()}"> · 이 수정안이 마음에 들면 아래 '이 일정 저장하기'로 내 일정에 저장해 주세요.</span></p>
 </div>
 <!--/* '다른 관광지로 다시 만들기'로 만든 초안이면 이전 초안으로 돌아가는 길과 달라진 부분을 보여 준다. 이전 초안은 그대로 남아 있다. */-->
 <div class="notice" th:if="${previousDraftId != null}">
 <p>다른 관광지로 다시 만든 초안이에요. 이전 초안은 바뀌지 않았어요. <a th:href="@{/travel/recommendations/itineraries/{id}(id=${previousDraftId})}">이전 초안 보기</a></p>
-<th:block th:if="${revisionChanges != null and !revisionChanges.empty()}">
-<p><strong>이전 초안과 달라진 부분</strong> · 아래 일정표에도 표시했어요. 이동·자유 시간은 비교하지 않아요.</p>
+<div class="change-panel" th:if="${revisionChanges != null and !revisionChanges.empty()}">
+<h3>이전 초안과 달라진 부분</h3>
 <th:block th:replace="~{fragments/itinerary-changes :: list(${revisionChanges})}"></th:block>
-</th:block>
+<p class="change-legend">새로 넣거나 시간이 바뀐 곳은 아래 일정표에도 같은 색으로 표시했어요.</p>
+</div>
 <p th:if="${revisionChanges != null and revisionChanges.empty()}">이전 초안과 비교하면 관광지·식당·숙소와 방문 시각은 그대로예요. 다른 후보가 부족했을 수 있어요.</p>
 </div>
 <!--/* 상태 확인 시간 420초 = 앞선 요청 대기 제한 5분 + 일정 처리 제한 2분(RecommendationJobService.WAIT_LIMIT, ItineraryJobService.complete). */-->
@@ -139,7 +145,10 @@
 <th:block th:if="${job.result.assist != null}"><th:block th:each="advice : ${job.result.assist.days}">
 <p class="notice" th:if="${advice.number == day.number}" style="white-space: pre-line" th:text="${'AI 준비 안내 · ' + advice.advice}"></p>
 </th:block></th:block>
-<article class="place-row schedule-item" th:each="item, st : ${day.items}" th:classappend="${'item-' + #strings.toLowerCase(item.type)}"
+<!--/* 수정안이면 새로 넣었거나(marked-added) 시간이 바뀐(marked-time) 항목 전체에 바뀐 부분 상자와 같은 색 띠를 두른다. */-->
+<article class="place-row schedule-item" th:each="item, st : ${day.items}"
+         th:with="markKind=${revisionChanges == null ? null : revisionChanges.markKind(day.number, st.index)}"
+         th:classappend="${'item-' + #strings.toLowerCase(item.type) + (markKind == null ? '' : ' marked-' + markKind)}"
          th:id="${'stop-' + day.number + '-' + st.index}" th:attr="data-map-stop=${day.number + '-' + st.index}">
 <!--/* 시작 시각을 크게, 끝 시각은 그 아래 작게 둔다(이동 항목은 CSS에서 시작 시각만 보여 준다). */-->
 <p class="schedule-time"><span th:text="${#temporals.format(item.start, 'HH:mm')}"></span><span class="visually-hidden">–</span><span class="schedule-end" th:text="${#temporals.format(item.end, 'HH:mm')}"></span></p>
@@ -148,7 +157,7 @@
 <p class="schedule-type" th:text="${item.type == 'VISIT' ? (#strings.startsWith(item.note, '저녁 관광') ? '저녁 관광' : '관광') : (item.type == 'MEAL' ? '식사' : (item.type == 'STAY' ? '숙소' : (item.type == 'TRANSIT' ? '이동' : '자유 시간')))}"></p>
 <!--/* 수정안이면 원래 초안에서 새로 넣었거나 시간·날짜가 바뀐 곳을 표시한다. */-->
 <th:block th:if="${revisionChanges != null}" th:with="mark=${revisionChanges.mark(day.number, st.index)}">
-<p class="change-mark" th:if="${mark != null}"><span class="change-badge" th:text="${mark}"></span></p>
+<p class="change-mark" th:if="${mark != null}"><span class="change-badge" th:classappend="${'change-' + revisionChanges.markKind(day.number, st.index)}" th:text="${mark}"></span></p>
 </th:block>
 <th:block th:if="${item.type == 'VISIT' and item.placeId != null and photoByPlace.get(item.placeId) != null}">
 <!--/* 관광공사 대표 사진. 출처 표시 조건(공공누리)에 따라 사진 아래에 출처를 적는다. */-->
@@ -414,12 +423,19 @@
 </th:block>
 
 <div data-page-panel="edit" th:if="${job.result != null}">
-<!--/* 수정은 이 탭 한 곳에서 한다. 고치는 방법 세 가지(문장으로 요청·장소별로 고치기·전체 조건 바꾸기) 중 하나를 골라 그 칸만 보여 준다(edit-ways.js).
+<!--/* 수정은 이 탭 한 곳에서 한다. 고치는 방법 세 가지(문장으로 요청·장소별로 고치기·이동수단·시간 바꾸기) 중 하나를 골라 그 칸만 보여 준다(edit-ways.js).
      수정안은 한 번에 한 가지 변경으로 만들어지므로 화면도 한 가지씩만 보여 준다. 스크립트가 없으면 고르는 줄은 숨겨지고 세 칸이 이어서 보인다.
      data-first: 수정안을 만들지 못하고 돌아왔을 때 보내던 칸을 다시 연다(전체 조건 값이 돌아오면 그 칸, 다른 오류면 장소별 칸). */-->
 <div class="edit-ways" data-edit-ways th:attr="data-first=${editValues != null ? 'cond' : (editError != null or reviseError != null ? 'place' : 'ai')}">
 <h2 id="revise-title">일정 수정하기</h2>
 <p class="help">어떤 방법으로 고쳐도 수정안이 새로 만들어지고, 이 초안은 그대로 남아요. 한 번에 한 가지씩 바꿀 수 있어요.</p>
+<!--/* 고치기 전에 지금 일정의 하루 시간·이동수단·날짜를 먼저 보여 준다(예: '10시에 시작'을 요청하기 전에 지금 몇 시에 시작하는지). */-->
+<p class="current-plan" th:with="days=${job.result.days}, first=${job.result.days[0].date}">
+<span class="current-plan-label">지금 일정</span>
+<span>하루 <strong th:text="${#temporals.format(job.input.start, 'HH:mm') + ' 시작'}"></strong> · <strong th:text="${#temporals.format(job.input.end, 'HH:mm') + ' 끝'}"></strong></span>
+<span>이동수단 <strong th:text="${job.result.transport.name() == 'CAR' ? '자동차' : '대중교통'}"></strong></span>
+<span th:if="${first != null}" th:text="${@timeText.day(first) + (days.size() > 1 ? ' ~ ' + @timeText.day(days[days.size() - 1].date) : '')}"></span>
+</p>
 <!--/* 장소·조건을 바꾸다 수정안을 만들지 못한 이유. 어느 칸을 보고 있어도 보이게 고르는 줄 위에 둔다. */-->
 <p role="alert" th:if="${editError != null}" th:text="${editError}"></p>
 <p role="alert" th:if="${reviseError != null}" th:text="${reviseError}"></p>
@@ -427,7 +443,7 @@
 <div class="way-tabs" role="tablist" aria-label="고치는 방법" data-edit-way-tabs hidden>
 <button type="button" role="tab" data-edit-way="ai">문장으로 요청</button>
 <button type="button" role="tab" data-edit-way="place" th:if="${editOptions != null}">장소별로 고치기</button>
-<button type="button" role="tab" data-edit-way="cond" th:if="${editOptions != null}">전체 조건 바꾸기</button>
+<button type="button" role="tab" data-edit-way="cond" th:if="${editOptions != null}">이동수단·시간 바꾸기</button>
 </div>
 
 <!--/* 문장으로 요청: AI는 수정 의도만 해석하고, 배치와 검증은 다른 수정과 같은 서버 과정을 거친다. */-->
@@ -534,10 +550,11 @@
 </th:block>
 </section>
 
-<!--/* 전체 조건 바꾸기: 이동수단과 하루 시간·체류시간을 바꾼 수정안을 만든다. 만들지 못하고 돌아왔으면(editValues) 입력했던 값을 다시 채운다. */-->
+<!--/* 이동수단·시간 바꾸기: 이동수단과 하루 시간을 바꾼 수정안을 만든다. 관광지 체류시간은 보내지 않아 지금 값을 그대로 쓴다.
+     만들지 못하고 돌아왔으면(editValues) 입력했던 값을 다시 채운다. */-->
 <section class="condition-section" data-edit-panel="cond" th:if="${editOptions != null}" aria-labelledby="way-cond-title">
-<h3 id="way-cond-title">전체 조건 바꾸기</h3>
-<p class="help">AI 없이, 바꾼 조건에 맞춰 일정을 다시 짜요. 지역과 여행 기간은 여기서 바꿀 수 없어요.</p>
+<h3 id="way-cond-title">이동수단·시간 바꾸기</h3>
+<p class="help">AI 없이, 바꾼 이동수단과 하루 시간에 맞춰 일정을 다시 짜요. 지역과 여행 날짜는 여기서 바꿀 수 없어요.</p>
 <form method="post" th:action="@{/travel/recommendations/itineraries/{id}/direct-revisions(id=${job.id})}" data-submit-loading="수정안 만드는 중…"
       th:with="transportName=${editValues != null and editValues.transport != null ? editValues.transport.name() : job.input.transport.name()}">
 <fieldset class="choice-chips">
@@ -548,7 +565,6 @@
 <div class="field-grid">
 <div><label for="edit-start">하루 시작 시간</label><input id="edit-start" name="start" type="time" min="08:00" max="17:00" th:value="${editValues != null and editValues.start != null ? editValues.start : job.input.start}" required></div>
 <div><label for="edit-end">하루 종료 시간</label><input id="edit-end" name="end" type="time" min="12:00" max="21:00" th:value="${editValues != null and editValues.end != null ? editValues.end : job.input.end}" required></div>
-<div><label for="edit-visit">관광지 기본 체류시간 (분)</label><input id="edit-visit" name="visitMinutes" type="number" min="30" max="180" th:value="${editValues != null and editValues.visitMinutes != null ? editValues.visitMinutes : job.input.visitMinutes}" required></div>
 </div>
 <div class="form-actions"><button type="submit">이 조건으로 바꾸기</button></div>
 </form>
