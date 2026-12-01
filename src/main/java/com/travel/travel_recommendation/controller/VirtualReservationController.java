@@ -70,7 +70,10 @@ public class VirtualReservationController {
         // 연박: 이 일정에서 같은 숙소에 이어서 묵는 날만큼 한 번에 예약한다. 주소의 nights가 일정보다 길면 일정에 맞춰 줄인다.
         int stayNights=service.bookableNights(stock,itineraryId,nights);
         model.addAttribute("nights",stayNights);
-        model.addAttribute("checkOut",stock.usageStart().toLocalDate().plusDays(stayNights).atTime(stock.usageEnd().toLocalTime()));
+        // 숙소는 입실일에서 묵는 날 수만큼 지난 퇴실 시각, 관광시설은 그날 이용 종료 시각이다.
+        model.addAttribute("checkOut",stock.room()
+            ?stock.usageStart().toLocalDate().plusDays(stayNights).atTime(stock.usageEnd().toLocalTime())
+            :stock.usageEnd());
         // 숙소는 객실 종류를 고를 수 있게 그 날짜의 객실 목록을 함께 보여 준다(연박이면 남은 객실은 가장 적은 날 기준).
         model.addAttribute("rooms",stock.room()?service.roomsForBooking(stock,itineraryId,stayNights):List.of());
         model.addAttribute("itineraryId",itineraryId);
