@@ -2,7 +2,7 @@
 <html lang="ko" xmlns:th="http://www.thymeleaf.org">
 <head>
     <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>찾은 여행 취향 | 다녀올게</title>
+    <title>추천한 여행 테마 | 다녀올게</title>
     <link rel="stylesheet" th:href="@{/css/app.css}">
     <script defer th:src="@{/js/travel-analysis.js}"></script>
 </head>
@@ -11,36 +11,48 @@
 <main class="travel">
 <nav th:replace="~{fragments/layout :: flowSteps(1)}"></nav>
     <a class="back-link" th:href="@{/travel/conditions/discover(step=${lastStep})}">← 선택 다시 고르기</a>
-    <p class="eyebrow">여행 준비 · 취향 찾기 결과</p>
 
-    <!-- AI가 정리한 취향. 고른 답만 근거로 쓰며, 여행지와 날짜는 이 뒤 추천 단계에서 정한다. -->
+    <!-- AI가 고른 답으로 추천한 이번 여행 테마. 고른 답은 다시 늘어놓지 않는다(2026-12-01 사용자 결정). -->
     <th:block th:if="${taste != null}">
-        <h1 th:text="${taste.title}">이번 여행 취향</h1>
-        <p class="intro" th:text="${taste.summary}"></p>
-        <section class="condition-section">
-            <h2>이런 걸 좋아할 것 같아요</h2>
-            <ul><li th:each="like : ${taste.likes}" th:text="${like}"></li></ul>
+        <p class="eyebrow">여행 준비 · AI가 추천한 여행 테마</p>
+        <h1>이번 여행, 이런 테마는 어때요?</h1>
+        <section class="taste-reply" aria-label="AI 추천 테마">
+            <span class="taste-badge">AI 추천 테마</span>
+            <p class="taste-title" th:text="${taste.title}">이번 여행 테마</p>
+            <p class="taste-answer" th:text="${taste.summary}"></p>
         </section>
     </th:block>
-    <!-- AI가 정리하지 못했으면 규칙으로 찾은 취향 이름만 보여 준다. -->
+    <!-- AI가 테마를 만들지 못했으면 규칙으로 찾은 취향 이름만 보여 준다. -->
     <th:block th:if="${taste == null}">
+        <p class="eyebrow">여행 준비 · 취향 찾기 결과</p>
         <h1>이번 여행에서 끌리는 취향이에요</h1>
         <p class="intro" th:text="${#strings.listJoin(result.preferences.![name], ', ')}"></p>
     </th:block>
 
-    <!-- 화면이 열리면 travel-analysis.js가 바로 보낸다(data-auto-submit). 스크립트가 없거나 이미 보낸 답이면 버튼으로 보낸다. -->
-    <form class="condition-section" method="post" th:action="@{/travel/conditions/recommend}" data-analysis-form
-          th:attr="data-auto-submit=${autoSubmit ? 'true' : null}">
-        <h2 th:text="${autoSubmit ? '이 취향으로 여행지를 찾고 있어요' : '이 취향으로 여행지 추천받기'}">이 취향으로 여행지 추천받기</h2>
-        <input type="hidden" name="inputMode" value="TEXT">
-        <input type="hidden" name="inputToken" th:value="${inputToken}">
-        <input type="hidden" name="originalText" th:value="${tripSentence}">
-        <p class="help" th:text="${'추천에 보내는 문장: ' + tripSentence}"></p>
-        <div class="form-actions"><button type="submit">여행지 추천받기</button></div>
-        <p class="help" role="status" data-analysis-status hidden>여행지를 찾고 있어요. 10초쯤 걸려요.</p>
-    </form>
-
-    <p class="help"><a th:href="@{/travel/conditions/discover/result/detail}">문장을 고치거나 조건을 직접 고르고 싶다면</a></p>
+    <!-- 사용자가 '좋아요'를 눌러야 추천을 보낸다. '아니에요'는 같은 화면을 다시 열어 다음에 할 일을 고르게 한다. -->
+    <section class="condition-section taste-confirm">
+        <form method="post" th:action="@{/travel/conditions/recommend}" data-analysis-form>
+            <h2 th:text="${taste != null ? '이 테마로 여행을 만들까요?' : '이 취향으로 여행을 만들까요?'}">이 테마로 여행을 만들까요?</h2>
+            <p class="help" th:text="|${#temporals.format(tripSaturday, 'M월 d일')}(토)부터 1박 2일 여행으로, ${taste != null ? '이 테마' : '이 취향'}에 맞는 여행지를 추천하고 고른 여행지로 일정을 만들어요.|"></p>
+            <input type="hidden" name="inputMode" value="TEXT">
+            <input type="hidden" name="inputToken" th:value="${inputToken}">
+            <input type="hidden" name="originalText" th:value="${tripSentence}">
+            <div class="form-actions">
+                <button type="submit" th:text="${taste != null ? '좋아요, 이 테마로 추천받기' : '좋아요, 이 취향으로 추천받기'}">좋아요, 이 테마로 추천받기</button>
+                <a class="button button-quiet" th:classappend="${retry} ? 'is-chosen'"
+                   th:href="@{/travel/conditions/discover/result(retry=true)}">아니에요</a>
+            </div>
+            <p class="help" role="status" data-analysis-status hidden>여행지를 찾고 있어요. 10초쯤 걸려요.</p>
+        </form>
+        <div class="taste-retry" th:if="${retry}">
+            <p class="taste-retry-title" th:text="${taste != null ? '테마를 다시 찾아볼까요?' : '취향을 다시 찾아볼까요?'}">테마를 다시 찾아볼까요?</p>
+            <p class="help">처음부터 다시 고르면 지금 고른 답은 지워져요. 조건을 직접 고르는 화면으로 가도 돼요.</p>
+            <div class="form-actions">
+                <form method="post" th:action="@{/travel/conditions/discover/reset}"><button type="submit">처음부터 다시 고르기</button></form>
+                <a class="button button-quiet" th:href="@{/travel/conditions}">조건 직접 고르기</a>
+            </div>
+        </div>
+    </section>
 </main>
 </body>
 </html>

@@ -475,6 +475,18 @@ summary:has(.details-title):hover .details-title { color: var(--brand-strong); }
 .discover-history { margin: 8px 0 0; padding-left: 20px; display: grid; gap: 8px; }
 .discover-history li { line-height: 1.5; }
 .discover-history a, .discover-history strong { margin-left: 8px; font-size: 14px; }
+/* 취향 찾기 결과: AI가 추천한 테마와, 맞는지 묻는 확인 상자('아니에요'를 누르면 다시 고를 방법을 보여 준다). */
+.taste-reply { margin-top: 18px; padding: 22px 24px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); }
+.taste-badge { display: inline-block; margin-bottom: 12px; padding: 3px 10px; border-radius: 999px; background: var(--brand-soft); color: var(--brand-strong); font-size: 13px; font-weight: 700; }
+.taste-title { margin: 0 0 10px; font-size: 22px; font-weight: 800; line-height: 1.4; }
+.taste-answer { margin: 0; font-size: 17px; line-height: 1.75; }
+.taste-confirm { border: 2px solid var(--brand); }
+.taste-confirm h2 { margin-top: 0; }
+.taste-confirm .form-actions { margin-top: 18px; }
+.taste-confirm .button-quiet.is-chosen { background: var(--brand-soft); border-color: var(--brand); color: var(--brand-strong); }
+.taste-retry { margin-top: 18px; padding: 16px 18px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface-muted); }
+.taste-retry-title { margin: 0 0 4px; font-weight: 700; }
+.taste-retry .form-actions { margin-top: 12px; }
 
 /* 지도: 번호 표시는 일차 색을 쓰고, 주소로 찾은 대략 위치는 점선 테두리로 구분한다. */
 .trip-map-canvas { width: 100%; height: 380px; margin-top: 12px; border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; }
