@@ -20,7 +20,7 @@ class ItineraryChangesTests {
             stop(1,6,"STAY",9,"호텔",18),stop(2,0,"VISIT",4,"안목해변",10));
         var after=List.of(stop(1,0,"VISIT",1,"경포대",10),stop(1,2,"MEAL",2,"초당순두부",13),stop(1,4,"VISIT",5,"주문진",15),
             stop(1,6,"STAY",9,"호텔",18),stop(2,0,"VISIT",3,"오죽헌",10));
-        var settings=new ArrayList<String>();
+        var settings=new ArrayList<ItineraryChanges.Setting>();
         ItineraryChanges.setting(settings,"이동수단","대중교통","자동차");
         ItineraryChanges.setting(settings,"하루 일정 시간","09:00~18:00","09:00~18:00");
         // 한쪽 값을 모르면(예전 저장 일정) 비교하지 않는다.
@@ -28,7 +28,7 @@ class ItineraryChangesTests {
 
         var result=ItineraryChanges.compare(before,after,settings);
 
-        assertThat(result.settings()).containsExactly("이동수단: 대중교통 → 자동차");
+        assertThat(result.settings()).containsExactly(new ItineraryChanges.Setting("이동수단","대중교통","자동차"));
         assertThat(result.changes()).extracting(ItineraryChanges.Change::text).containsExactly(
             "1일차 식사 · 초당순두부 12:00 → 13:00",
             "1일차 15:00 관광 · 주문진",
@@ -43,6 +43,15 @@ class ItineraryChangesTests {
         assertThat(result.mark(2,0)).isEqualTo("날짜 바뀜 · 원래 1일차");
         assertThat(result.mark(1,0)).isNull();
         assertThat(result.mark(1,6)).isNull();
+        // 위쪽 상자는 종류별 개수와 일차별 장소 변경을, 아래 일정표는 같은 색(초록·노랑)을 쓴다.
+        assertThat(result.count("ADDED")).isEqualTo(1);
+        assertThat(result.count("REMOVED")).isEqualTo(1);
+        assertThat(result.placeDays()).containsExactly(1,2);
+        assertThat(result.placesOn(2)).extracting(ItineraryChanges.Change::kind).containsExactly("MOVED","REMOVED");
+        assertThat(result.markKind(1,4)).isEqualTo("added");
+        assertThat(result.markKind(1,2)).isEqualTo("time");
+        assertThat(result.markKind(2,0)).isEqualTo("time");
+        assertThat(result.markKind(1,0)).isNull();
     }
 
     @Test void repeatedPlaceMarksOnlyChangedNightAndSkipsTransit() {

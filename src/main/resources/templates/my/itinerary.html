@@ -21,20 +21,6 @@
     <p th:text="${itinerary.summary.destination + ' · ' + @timeText.period(itinerary.summary.startDate, itinerary.summary.endDate)
         + ' · 이동수단 ' + itinerary.transportName}"></p>
 
-    <!--/* 가장 최근의 수정안 적용(또는 되돌리기)으로 바뀐 부분과 되돌리기 버튼(SFR-08-04). 직전 한 단계만 남겨 둔다. */-->
-    <section class="condition-section" th:if="${itinerary.lastChange != null}" th:with="change=${itinerary.lastChange}" aria-labelledby="change-title">
-        <h2 id="change-title" th:text="${change.undone ? '되돌리기로 바뀐 부분' : '최근 수정에서 바뀐 부분'}"></h2>
-        <p class="help" th:text="${(change.changedAt == null ? '' : change.changedAt + '(한국 시간)에 ')
-            + (change.undone ? '수정 전 일정으로 되돌렸어요. 되돌리기 전 일정과 비교한 내용이에요.' : '수정안을 적용했어요. 적용 전 일정과 비교한 내용이에요.')}"></p>
-        <th:block th:replace="~{fragments/itinerary-changes :: list(${change.comparison})}"></th:block>
-        <p th:if="${change.comparison.empty()}">관광지·식당·숙소와 방문 시각은 그대로예요. 이동시간이나 안내 문구만 바뀌었을 수 있어요.</p>
-        <form method="post" th:action="@{/my/itineraries/{id}/undo(id=${itinerary.summary.id})}" data-submit-loading="되돌리는 중…">
-            <input type="hidden" name="version" th:value="${itinerary.version}">
-            <div class="form-actions"><button type="submit" class="button-quiet" th:text="${change.undone ? '되돌리기 취소하기' : '수정 전으로 되돌리기'}"></button></div>
-            <p class="help">직전 한 단계만 되돌릴 수 있어요.</p>
-        </form>
-    </section>
-
     <!--/* 일정 초안 화면과 같은 배치: 넓은 화면에서는 일정표 옆에 지도를 고정하고, 좁은 화면에서는 CSS로 지도를 일정표 위에 보여 준다. */-->
     <div class="itinerary-layout">
     <div th:replace="~{fragments/map :: dayTabs(${itinerary.days})}"></div>
@@ -47,10 +33,6 @@
             <p class="schedule-time" th:text="${#temporals.format(item.start, 'HH:mm') + '–' + #temporals.format(item.end, 'HH:mm')}"></p>
             <div class="schedule-body">
             <p class="schedule-type" th:text="${item.typeName}"></p>
-            <!--/* 최근 수정에서 새로 넣었거나 시간·날짜가 바뀐 곳 표시. */-->
-            <th:block th:with="mark=${itinerary.changeMark(day.number, st.index)}">
-            <p class="change-mark" th:if="${mark != null}"><span class="change-badge" th:text="${mark}"></span></p>
-            </th:block>
             <th:block th:if="${item.type == 'VISIT' and item.placeId != null and photoByPlace.get(item.placeId) != null}">
             <!--/* 관광공사 대표 사진. 출처 표시 조건(공공누리)에 따라 사진 아래에 출처를 적는다. */-->
             <figure class="place-photo"><img th:src="${photoByPlace.get(item.placeId).url}" th:alt="${item.name + ' 사진'}" loading="lazy" referrerpolicy="no-referrer">

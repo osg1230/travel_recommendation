@@ -135,19 +135,13 @@ public class SavedItineraryController {
         return ItineraryController.dayPathsOf(route,day,transitRoutes.getIfAvailable());
     }
 
-    /** 완성된 수정안을 이 일정에 덮어쓴다. version이 다르면 다른 곳에서 먼저 바뀐 것으로 보고 거부한다. */
+    /**
+     * 완성된 수정안을 이 일정에 덮어쓴다. version이 다르면 다른 곳에서 먼저 바뀐 것으로 보고 거부한다.
+     * 적용한 뒤에는 되돌리지 않는다(되돌리기는 적용 전 수정안 화면에서만, 2026-12-01). 적용 전에 그 안내를 보여 주므로 따로 알리지 않는다.
+     */
     @PostMapping("/{id}/apply")
-    String apply(@PathVariable long id, @RequestParam UUID jobId, @RequestParam String version, Principal principal, RedirectAttributes redirect) {
+    String apply(@PathVariable long id, @RequestParam UUID jobId, @RequestParam String version, Principal principal) {
         service().apply(id,jobId,version,login(principal));
-        redirect.addFlashAttribute("savedMessage","수정안을 이 일정에 적용했어요. 바뀐 부분은 아래에서 확인하고, 마음에 들지 않으면 수정 전으로 되돌릴 수 있어요.");
-        return "redirect:/my/itineraries/"+id;
-    }
-
-    /** 가장 최근에 적용한 수정을 되돌린다. 되돌린 뒤 한 번 더 누르면 되돌리기를 취소한다. */
-    @PostMapping("/{id}/undo")
-    String undo(@PathVariable long id, @RequestParam String version, Principal principal, RedirectAttributes redirect) {
-        boolean undone=service().undo(id,version,login(principal));
-        redirect.addFlashAttribute("savedMessage",undone?"수정 전 일정으로 되돌렸어요.":"되돌리기를 취소하고 수정한 일정으로 돌아왔어요.");
         return "redirect:/my/itineraries/"+id;
     }
 
@@ -187,10 +181,10 @@ public class SavedItineraryController {
         model.addAttribute("backUrl",status==404?null:backUrl(request));
         return "my/itinerary-error";
     }
-    private static final java.util.regex.Pattern ITINERARY_ACTION=java.util.regex.Pattern.compile("^/my/itineraries/(\\d+)/(apply|title|undo|edit)$");
+    private static final java.util.regex.Pattern ITINERARY_ACTION=java.util.regex.Pattern.compile("^/my/itineraries/(\\d+)/(apply|title|edit)$");
     /**
      * 실패한 요청에 따라 '이전 화면으로' 돌아갈 주소를 정한다.
-     * 일정 저장·수정안 적용은 그 초안 화면, 이름 바꾸기·되돌리기·수정 준비는 그 일정 상세로 돌아간다. 그 밖에는 없다(null).
+     * 일정 저장·수정안 적용은 그 초안 화면, 이름 바꾸기·수정 준비는 그 일정 상세로 돌아간다. 그 밖에는 없다(null).
      */
     static String backUrl(jakarta.servlet.http.HttpServletRequest request) {
         String path=request.getRequestURI().substring(request.getContextPath().length());

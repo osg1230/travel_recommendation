@@ -1,19 +1,37 @@
 <!DOCTYPE html>
 <html lang="ko" xmlns:th="http://www.thymeleaf.org">
 <body>
-<!--/* 일정 수정 전후 비교 목록(SFR-08-04, 수정안 초안 화면과 저장 일정 상세에서 같이 쓴다). comparison은 ItineraryChanges.Comparison이다.
-       설정과 장소 변경은 바로 보여 주고, 방문 시각만 바뀐 곳은 접어 둔다(장소·설정 변경이 없으면 펼친다). */-->
+<!--/* 일정 수정 전후 비교 상자(SFR-08-04, 수정안·다시 만든 초안 화면). comparison은 ItineraryChanges.Comparison이다.
+       맨 위에 종류별 개수를 배지로 보여 주고, 설정 변경과 장소 변경(일차별)은 바로 보여 준다.
+       방문 시각만 바뀐 곳은 많을 수 있어 접어 둔다(장소·설정 변경이 없으면 펼친다). */-->
 <th:block th:fragment="list(comparison)">
-<ul class="report-issues" th:unless="${comparison.settings.isEmpty() and comparison.places().isEmpty()}">
-<li th:each="line : ${comparison.settings}"><span class="change-badge change-setting">설정</span><span th:text="${line}"></span></li>
-<li th:each="c : ${comparison.places()}"><span class="change-badge" th:classappend="${'change-' + #strings.toLowerCase(c.kind)}" th:text="${c.label}"></span><span th:text="${c.text}"></span></li>
+<ul class="change-summary">
+<li class="change-badge change-setting" th:unless="${comparison.settings.isEmpty()}">설정 <span class="n" th:text="${comparison.settings.size()}"></span></li>
+<li class="change-badge change-added" th:if="${comparison.count('ADDED') > 0}">새로 넣음 <span class="n" th:text="${comparison.count('ADDED')}"></span></li>
+<li class="change-badge change-removed" th:if="${comparison.count('REMOVED') > 0}">뺀 곳 <span class="n" th:text="${comparison.count('REMOVED')}"></span></li>
+<li class="change-badge change-moved" th:if="${comparison.count('MOVED') > 0}">날짜 바뀜 <span class="n" th:text="${comparison.count('MOVED')}"></span></li>
+<li class="change-badge change-time" th:if="${comparison.count('TIME') > 0}">시간만 바뀜 <span class="n" th:text="${comparison.count('TIME')}"></span></li>
 </ul>
-<details class="report-details" th:unless="${comparison.times().isEmpty()}" th:open="${comparison.settings.isEmpty() and comparison.places().isEmpty()}">
-<summary><span class="details-title" th:text="${'방문 시각만 바뀐 곳 ' + comparison.times().size() + '곳'}"></span></summary>
-<ul class="report-issues">
-<li th:each="c : ${comparison.times()}"><span class="change-badge change-time" th:text="${c.label}"></span><span th:text="${c.text}"></span></li>
-</ul>
+<dl class="change-settings" th:unless="${comparison.settings.isEmpty()}">
+<div th:each="s : ${comparison.settings}"><dt th:text="${s.name}"></dt><dd><s th:text="${s.before}"></s> → <strong th:text="${s.after}"></strong></dd></div>
+</dl>
+<div class="change-day" th:each="day : ${comparison.placeDays()}">
+<h4 th:text="${day + '일차'}"></h4>
+<ol class="change-rows"><th:block th:each="c : ${comparison.placesOn(day)}"><li th:replace="~{fragments/itinerary-changes :: row(${c}, false)}"></li></th:block></ol>
+</div>
+<details class="change-times" th:unless="${comparison.times().isEmpty()}" th:open="${comparison.settings.isEmpty() and comparison.places().isEmpty()}">
+<summary th:text="${'방문 시각만 바뀐 곳 ' + comparison.times().size() + '곳'}"></summary>
+<ol class="change-rows"><th:block th:each="c : ${comparison.times()}"><li th:replace="~{fragments/itinerary-changes :: row(${c}, true)}"></li></th:block></ol>
 </details>
 </th:block>
+
+<!--/* 바뀐 장소 한 줄: 종류 · 시각(바뀌었으면 '전 → 후') · 항목 종류 · 이름. 줄 색은 종류(row-added 등)로 정한다.
+       시각만 바뀐 목록은 일차 제목이 없으므로 종류 앞에 일차를 붙인다(withDay). */-->
+<li th:fragment="row(c, withDay)" th:class="${'row-' + #strings.toLowerCase(c.kind)}">
+<span class="row-kind" th:text="${c.label}"></span>
+<span class="row-when"><th:block th:if="${c.before != null and c.after != null}"><s th:text="${c.before}"></s> → <strong th:text="${c.after}"></strong></th:block><th:block th:unless="${c.before != null and c.after != null}" th:text="${c.after != null ? c.after : c.before}"></th:block></span>
+<span class="row-type" th:text="${withDay ? c.day + '일차 ' + c.typeName : c.typeName}"></span>
+<span class="row-name" th:text="${c.name}"></span>
+</li>
 </body>
 </html>

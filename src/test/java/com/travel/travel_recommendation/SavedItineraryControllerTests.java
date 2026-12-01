@@ -92,8 +92,8 @@ class SavedItineraryControllerTests {
         mvc.perform(post("/my/itineraries/7/title").with(user("member")).with(csrf()).param("title"," "))
             .andExpect(status().isBadRequest())
             .andExpect(content().string(containsString("href=\"/my/itineraries/7\"")));
-        when(service.undo(7L,"v1","member")).thenThrow(new org.springframework.transaction.CannotCreateTransactionException("no connection"));
-        mvc.perform(post("/my/itineraries/7/undo").with(user("member")).with(csrf()).param("version","v1"))
+        doThrow(new org.springframework.transaction.CannotCreateTransactionException("no connection")).when(service).rename(7L,"member","새 이름");
+        mvc.perform(post("/my/itineraries/7/title").with(user("member")).with(csrf()).param("title","새 이름"))
             .andExpect(status().isServiceUnavailable())
             .andExpect(content().string(containsString("href=\"/my/itineraries/7\"")));
         doThrow(new ResponseStatusException(HttpStatus.NOT_FOUND,"저장한 일정을 찾을 수 없어요.")).when(service).rename(8L,"member","새 이름");

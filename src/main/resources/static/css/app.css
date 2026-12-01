@@ -515,13 +515,72 @@ button.map-badge:hover { background: var(--badge, var(--brand)); transform: scal
 /* 일정 초안 위쪽의 확인 필요·미충족 항목 */
 .report-issues { margin: 8px 0 0; padding: 0; list-style: none; display: grid; gap: 6px; font-size: 14px; }
 .report-issues .status-badge { margin-right: 6px; }
-/* 일정 수정 전과 비교해 바뀐 부분(SFR-08-04). 목록은 종류별 색을 쓰고, 일정표 항목 옆 표시는 기본색 한 가지다. */
+/* 일정 수정 전과 비교해 바뀐 부분(SFR-08-04). 새로 넣음은 초록, 뺀 곳은 빨강, 시간·날짜 바뀜은 노랑으로
+   위쪽 상자와 아래 일정표에 같은 색을 쓴다. */
 .change-badge { display: inline-block; margin-right: 6px; padding: 2px 10px; border-radius: 999px; font-size: 12.5px; font-weight: 700; white-space: nowrap; border: 1px solid transparent; background: var(--brand-soft); color: var(--brand-strong); }
 .change-added { background: var(--ok-soft); color: var(--ok); border-color: var(--ok-line); }
 .change-removed { background: var(--danger-soft); color: var(--danger); border-color: var(--danger-line); }
 .change-time, .change-moved { background: var(--warn-soft); color: var(--warn); border-color: var(--warn-line); }
 .change-setting { background: var(--surface-muted); color: var(--text-muted); border-color: var(--line); }
 .change-mark { margin: 2px 0 4px; }
+.change-panel { margin-top: 18px; }
+.change-panel h3 { margin: 0; }
+/* 맨 위 종류별 개수 배지 */
+ul.change-summary { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0 14px; padding: 0; list-style: none; }
+.change-summary .change-badge { margin: 0; padding: 5px 12px; font-size: 14px; }
+.change-summary .n { margin-left: 2px; font-size: 15px; }
+/* 바뀐 설정: 이름 · 전(취소선) → 후 */
+.change-settings { display: grid; gap: 6px; margin: 0 0 16px; padding: 12px 16px; border-radius: var(--radius); background: var(--surface); border: 1px solid var(--line); }
+.change-settings div { display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: baseline; font-size: 15px; }
+.change-settings dt { min-width: 110px; color: var(--text-muted); font-size: 14px; }
+.change-settings dd { margin: 0; }
+.change-settings s, .change-rows s { color: var(--text-muted); }
+.change-settings strong { color: var(--brand-strong); }
+/* 바뀐 장소: 일차별로 종류 · 시각 · 항목 종류 · 이름 한 줄 */
+.change-day + .change-day { margin-top: 14px; }
+.change-day h4 { margin: 0 0 8px; font-size: 15px; }
+.change-rows { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.change-rows li { display: grid; grid-template-columns: 86px 120px 80px minmax(0, 1fr); align-items: center; gap: 10px; padding: 9px 14px;
+    border-radius: var(--radius-sm); border: 1px solid var(--line); border-left-width: 5px; background: var(--surface); font-size: 15px; }
+.change-rows .row-kind { font-size: 13px; font-weight: 800; }
+.change-rows .row-when { font-variant-numeric: tabular-nums; }
+.change-rows .row-type { font-size: 13px; color: var(--text-muted); white-space: nowrap; }
+.change-rows .row-name { font-weight: 700; }
+.change-rows .row-added { background: var(--ok-soft); border-color: var(--ok-line); border-left-color: var(--ok); }
+.change-rows .row-added .row-kind { color: var(--ok); }
+.change-rows .row-removed { background: var(--danger-soft); border-color: var(--danger-line); border-left-color: var(--danger); }
+.change-rows .row-removed .row-kind { color: var(--danger); }
+.change-rows .row-removed .row-name { color: var(--text-muted); font-weight: 600; }
+.change-rows .row-time, .change-rows .row-moved { background: var(--warn-soft); border-color: var(--warn-line); border-left-color: var(--warn); }
+.change-rows .row-time .row-kind, .change-rows .row-moved .row-kind { color: var(--warn); }
+/* 방문 시각만 바뀐 곳은 접어 두고, 펼쳐도 장소 변경보다 옅게 보여 준다. */
+.change-times { margin-top: 14px; }
+.change-times summary { cursor: pointer; font-weight: 700; }
+.change-times .change-rows { margin-top: 10px; }
+.change-times .change-rows li { background: var(--surface); border-color: var(--line); border-left-color: var(--warn-line); padding: 7px 14px; font-size: 14px; }
+p.change-legend { margin: 10px 0 0; color: var(--text-muted); font-size: 14px; }
+/* 아래 일정표에서 새로 넣거나 시간이 바뀐 항목 전체에 같은 색 띠를 두른다. */
+.timeline .schedule-item.marked-added { background: var(--ok-soft); box-shadow: inset 5px 0 0 var(--ok); border-radius: var(--radius-sm); }
+.timeline .schedule-item.marked-time { background: var(--warn-soft); box-shadow: inset 5px 0 0 var(--warn); border-radius: var(--radius-sm); }
+/* 수정안 머리말: 요청한 내용·AI가 바꾼 점·유지한 관광지를 이름과 내용으로 나눈다. 보여 줄 줄이 없으면 숨긴다. */
+.revision-request { display: grid; gap: 10px; margin: 0; }
+.revision-request:not(:has(div)) { display: none; }
+.revision-request div { display: grid; grid-template-columns: 110px minmax(0, 1fr); gap: 12px; align-items: baseline; }
+.revision-request dt { color: var(--text-muted); font-size: 14px; font-weight: 700; }
+.revision-request dd { margin: 0; font-size: 15px; }
+.revision-request .quote { font-weight: 700; }
+/* 적용하면 되돌릴 수 없다는 안내 */
+.change-save-note { margin: 10px 0 0; padding: 10px 14px; border-radius: var(--radius-sm); background: var(--warn-soft); border: 1px solid var(--warn-line); color: var(--warn); font-size: 14px; font-weight: 600; }
+/* 일정 수정하기 맨 위의 '지금 일정'(하루 시작·끝 시각, 이동수단, 날짜) */
+.current-plan { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; margin: 14px 0 18px; padding: 12px 18px;
+    border-radius: var(--radius); background: var(--brand-soft); border: 1px solid var(--ok-line); font-size: 15px; }
+.current-plan-label { font-weight: 800; color: var(--brand-strong); }
+.current-plan strong { font-size: 16px; }
+@media (max-width: 600px) {
+    /* 좁은 화면에서는 한 줄을 '종류 · 시각' / '항목 종류 · 이름' 두 줄로 나눈다. */
+    .change-rows li { grid-template-columns: 76px minmax(0, 1fr); gap: 4px 10px; }
+    .revision-request div { grid-template-columns: 1fr; gap: 2px; }
+}
 /* 일정 수정하기 안의 'AI 없이 시간만 바꾸기' */
 .revise-time { margin-top: 18px; border-top: 1px solid var(--line); padding-top: 12px; }
 .revise-time summary { color: var(--brand); font-weight: 600; cursor: pointer; }
